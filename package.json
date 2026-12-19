@@ -1,0 +1,76 @@
+{
+  "name": "aurasync-desktop",
+  "productName": "AuraSync",
+  "version": "1.0.0",
+  "description": "Unified Ambient Lighting & Intelligent Kinetic Lyrics Desktop App",
+  "main": "dist-electron/main.js",
+  "author": "AuraSync Team",
+  "scripts": {
+    "dev": "vite",
+    "build:ui": "tsc -b && vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:rust": "powershell -Command \"$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notlike '*MinGW*' }) -join ';'; Set-Location crates/aurasync-core; & \\\"$env:USERPROFILE/.cargo/bin/cargo.exe\\\" build --release\"",
+    "build": "npm run build:ui && npm run build:electron",
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.aurasync.desktop",
+    "productName": "AuraSync",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "crates/aurasync-core/target/release/aurasync-core.exe"
+    ],
+    "extraResources": [
+      {
+        "from": "crates/aurasync-core/target/release/aurasync-core.exe",
+        "to": "aurasync-core.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.music"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.81.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.1.18",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "wait-on": "^9.5.1"
+  }
+}

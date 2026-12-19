@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sixseven
+    runtime: static
+    buildCommand: npm install && npm run build:ui
+    staticPublishPath: dist
+    envVars:
+      - key: ELECTRON_SKIP_BINARY_DOWNLOAD
+        value: "1"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
