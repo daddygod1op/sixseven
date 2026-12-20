@@ -160,14 +160,20 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
     }
   }, []);
 
-  // 2. Create ONE YT.Player instance and reuse it forever
+  // 2. Create YT.Player inside an imperatively managed child node so React never crashes on removeChild
   useEffect(() => {
     if (!apiReady || !containerRef.current || playerRef.current) return;
+
+    const mountNode = document.createElement('div');
+    mountNode.style.width = '100%';
+    mountNode.style.height = '100%';
+    containerRef.current.innerHTML = '';
+    containerRef.current.appendChild(mountNode);
 
     const origin =
       window.location.protocol.startsWith('http') ? window.location.origin : 'http://localhost:4893';
 
-    playerRef.current = new window.YT.Player(containerRef.current, {
+    playerRef.current = new window.YT.Player(mountNode, {
       width: '100%',
       height: '100%',
       host: 'https://www.youtube.com',
@@ -296,6 +302,17 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
         },
       },
     });
+
+    return () => {
+      isPlayerReadyRef.current = false;
+      try {
+        playerRef.current?.destroy?.();
+      } catch {}
+      playerRef.current = null;
+      if (containerRef.current) {
+        containerRef.current.innerHTML = '';
+      }
+    };
   }, [apiReady]);
 
   // 3. Search & cache "<title> <artist> official video" when song changes, reuse loadVideoById
@@ -552,7 +569,7 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
         isVisible ? 'opacity-100 pointer-events-auto z-10' : 'opacity-0 pointer-events-none -z-10'
       }`}
     >
-      {webVideoUrl ? (
+      {webVideoUrl && (
         <video
           ref={webVideoRef}
           src={webVideoUrl}
@@ -562,12 +579,13 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
           muted={Boolean(muted)}
           className="w-full h-full object-cover bg-black"
         />
-      ) : (
-        <div
-          ref={containerRef}
-          className={`w-full h-full [&>iframe]:w-full [&>iframe]:h-full ${hasLocalBackend() ? 'bg-black' : 'bg-transparent'}`}
-        />
       )}
+      <div
+        ref={containerRef}
+        className={`${webVideoUrl ? 'hidden' : 'w-full h-full'} [&>iframe]:w-full [&>iframe]:h-full ${
+          hasLocalBackend() ? 'bg-black' : 'bg-transparent'
+        }`}
+      />
 
       {/* Loading / Fallback State */}
       {isVisible && isLoading && (

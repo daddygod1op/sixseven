@@ -3917,4 +3917,41 @@ export function App() {
     </div>
   );
 }
-export default App;
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-[100dvh] w-full bg-[#090a0f] text-white flex flex-col items-center justify-center p-6 text-center gap-4">
+          <div className="text-lg font-bold">Something went wrong in the view</div>
+          <div className="text-xs text-white/60 max-w-md">{this.state.message}</div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold"
+          >
+            Recover View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function AppWithBoundary() {
+  return (
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
+  );
+}
