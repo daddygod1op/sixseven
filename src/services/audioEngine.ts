@@ -559,18 +559,47 @@ class AudioEngine {
     };
   }
 
-  // --- Real-time 60 FPS Frequency Analysis Loop ---
+  // --- Real-time Frequency Analysis Loop (throttled to ~20 FPS, silent when idle) ---
   private startLoop() {
     const rawData = new Uint8Array(64);
+    let lastEmitTime = 0;
+    let wasPlaying = false;
 
-    const tick = () => {
+    const tick = (now: number) => {
+      this.animId = requestAnimationFrame(tick);
+
+      const playing = this.isPlaying();
+      const active = playing || this.isMicActive;
+
+      // Avoid 60fps React re-renders when paused/idle (only emit once on transition to idle)
+      if (!active) {
+        if (wasPlaying) {
+          wasPlaying = false;
+          const idleFrame: AudioFrame = {
+            spectrum: new Array(64).fill(0.05),
+            bassIntensity: 0.12,
+            midIntensity: 0.1,
+            highIntensity: 0.06,
+            isBeat: false,
+            bpm: this.bpm,
+            rmsLevel: 0.1,
+          };
+          for (const listener of this.frameListeners) {
+            listener(idleFrame);
+          }
+        }
+        return;
+      }
+
+      wasPlaying = true;
+      if (now - lastEmitTime < 50) return;
+      lastEmitTime = now;
+
       let spectrum = new Array(64).fill(0.05);
       let bass = 0.2;
       let mid = 0.2;
       let high = 0.1;
       let isBeat = false;
-
-      const playing = this.isPlaying();
 
       if ((this.isMicActive || (playing && this.useSynthFallback)) && this.analyser) {
         // Real FFT spectrum from Web Audio AnalyserNode (either Synth Engine or Mic)
@@ -631,8 +660,6 @@ class AudioEngine {
       for (const listener of this.frameListeners) {
         listener(frame);
       }
-
-      this.animId = requestAnimationFrame(tick);
     };
 
     this.animId = requestAnimationFrame(tick);

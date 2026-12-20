@@ -348,8 +348,15 @@ export function App() {
     };
   }, [isTheaterMode]);
 
-  // Connect to native aurasync-core WebSocket server on 127.0.0.1:4892
+  // Connect to native aurasync-core WebSocket server on 127.0.0.1:4892 (Desktop / local HTTP only)
   useEffect(() => {
+    if (
+      !isDesktopApp &&
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:'
+    ) {
+      return;
+    }
     let reconnectTimeout: any;
 
     const connectWs = () => {
@@ -471,11 +478,12 @@ export function App() {
     syncLyricsForTrack(track.title, track.artist, track.album, track.durationMs);
   }, []);
 
-  // CORS-safe album art color extraction helper (routes remote URLs through local /api/image-proxy)
+  // CORS-safe album art color extraction helper (routes remote URLs through local /api/image-proxy on Desktop)
   const applyAlbumArtColors = (coverUrl?: string) => {
     if (!coverUrl) return;
+    const useLocalProxy = isDesktopApp || (typeof window !== 'undefined' && window.location.hostname === 'localhost');
     const proxiedUrl =
-      coverUrl.startsWith('http://') || coverUrl.startsWith('https://')
+      useLocalProxy && (coverUrl.startsWith('http://') || coverUrl.startsWith('https://'))
         ? `http://localhost:4893/api/image-proxy?url=${encodeURIComponent(coverUrl)}`
         : coverUrl;
 
@@ -1300,7 +1308,7 @@ export function App() {
 
   return (
     <div
-      className={`relative flex flex-col h-screen w-screen select-none overflow-hidden transition-colors duration-300 ${
+      className={`relative flex flex-col h-[100dvh] w-full select-none overflow-hidden transition-colors duration-300 ${
         isLightMode ? 'text-slate-900' : 'text-slate-100'
       }`}
       style={{
@@ -1682,7 +1690,7 @@ export function App() {
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-8 bg-transparent">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 md:p-8 pb-24 md:pb-8 bg-transparent">
           {/* TAB 1: HOME DASHBOARD */}
           {activeTab === 'home' && (
             <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
@@ -1709,7 +1717,7 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* Mood Badge */}
                   <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-xs font-mono">
                     <span className="text-white/40 text-[10px]">MOOD:</span>
@@ -1745,9 +1753,9 @@ export function App() {
               </div>
 
               {/* Now Playing Card & Live Stage */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
                 {/* Album Art & Controls (5 cols) */}
-                <div className="lg:col-span-5 relative bg-[#0b0d13]/70 backdrop-blur-2xl border border-white/[0.08] rounded-3xl p-6 shadow-2xl flex flex-col justify-between overflow-hidden">
+                <div className="lg:col-span-5 min-w-0 relative bg-[#0b0d13]/70 backdrop-blur-2xl border border-white/[0.08] rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col justify-between overflow-hidden">
                   {/* TryLumn Ambient Background Glow Halo */}
                   <div
                     className="absolute -top-12 -left-12 w-64 h-64 rounded-full opacity-40 blur-3xl pointer-events-none transition-all duration-700"
@@ -1890,7 +1898,7 @@ export function App() {
                 </div>
 
                 {/* Live Synchronized Stage Preview (7 cols) */}
-                <div className="lg:col-span-7 flex flex-col gap-6">
+                <div className="lg:col-span-7 min-w-0 flex flex-col gap-6">
                   {/* Ambient Border Glow & Kinetic Typography / Vinyl Stage */}
                   <div className="relative w-full min-h-[420px] sm:min-h-[460px] flex-1 bg-white/[0.04] backdrop-blur-2xl rounded-3xl border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col justify-between">
                     {/* Live Screen Edge Glow Overlay Preview */}

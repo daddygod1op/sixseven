@@ -17,19 +17,27 @@ export const AmbientLightingOverlay: React.FC<LightingOverlayProps> = ({
   const [pulsePhase, setPulsePhase] = useState(0);
 
   useEffect(() => {
+    if (!config.enabled) return;
+    if (config.mode !== 'pulse' && config.mode !== 'breathing' && config.mode !== 'wave') {
+      return;
+    }
+
     let animId: number;
     let start = performance.now();
+    let lastEmit = 0;
 
     const loop = (time: number) => {
+      animId = requestAnimationFrame(loop);
+      if (time - lastEmit < 50) return;
+      lastEmit = time;
       const delta = (time - start) / 1000;
       setPulsePhase((prev) => (prev + delta * config.speed) % 1000);
       start = time;
-      animId = requestAnimationFrame(loop);
     };
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, [config.speed]);
+  }, [config.speed, config.enabled, config.mode]);
 
   // Keyboard shortcut: Press Escape to close overlay
   useEffect(() => {
@@ -76,9 +84,11 @@ export const AmbientLightingOverlay: React.FC<LightingOverlayProps> = ({
   const primary = config.primaryColor || '#6366f1';
   const secondary = config.colorMode === 'single' ? primary : config.secondaryColor || '#ec4899';
 
-  // Base thickness & spread scaled for natural diffusion
+  // Base thickness & spread scaled for natural diffusion (capped on mobile to protect WebKit GPU)
+  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
   const glowDepth = Math.max(36, dynamicSpread);
-  const blurRadius = Math.max(24, Math.round(glowDepth * 0.55));
+  const rawBlurRadius = Math.max(24, Math.round(glowDepth * 0.55));
+  const blurRadius = isMobileViewport ? Math.min(26, rawBlurRadius) : rawBlurRadius;
   const thicknessPx = Math.max(12, Math.round(dynamicThickness * 0.85));
 
   // Mode specific color gradients

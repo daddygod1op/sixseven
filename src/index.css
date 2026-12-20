@@ -1,9 +1,30 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     @apply bg-[#090a0f] text-slate-100 font-sans antialiased selection:bg-indigo-500 selection:text-white overflow-hidden;
     user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Prevent iOS Safari WebKit GPU memory crashes from stacked heavy backdrop/gaussian blurs */
+@media (max-width: 767px) {
+  .backdrop-blur-3xl,
+  .backdrop-blur-2xl {
+    -webkit-backdrop-filter: blur(10px) !important;
+    backdrop-filter: blur(10px) !important;
+  }
+  .blur-3xl {
+    filter: blur(24px) !important;
   }
 }
 
