@@ -3384,18 +3384,25 @@ export function App() {
                     wordBlur: activeUpdate === 'v1' ? 0 : lyricsConfig.wordBlur ?? 0.9,
                     fontSize:
                       typeof window !== 'undefined' && (window.innerWidth < 768 || window.innerHeight < 540)
-                        ? Math.min(30, lyricsConfig.fontSize)
+                        ? Math.min(35, Math.round(lyricsConfig.fontSize * 0.92))
                         : theaterFocus === 'lyrics'
-                        ? Math.round(lyricsConfig.fontSize * 1.18)
-                        : Math.round(lyricsConfig.fontSize * 1.08),
+                        ? Math.round(lyricsConfig.fontSize * 1.22)
+                        : Math.round(lyricsConfig.fontSize * 1.12),
                   }}
                 />
               </div>
             )}
           </div>
 
-          {/* Bottom: Optional Shortcut Equalizer & Frosted Apple Glass Playback Controls */}
-          <div className="relative z-30 flex flex-col items-center gap-5 max-w-2xl mx-auto w-full pt-4">
+          {/* Bottom: Floating Auto-Hiding Equalizer & Frosted Apple Glass Playback Controls (0px space when hidden) */}
+          <div
+            className={`absolute inset-x-0 bottom-3 sm:bottom-6 z-30 flex flex-col items-center gap-4 max-w-2xl mx-auto w-full px-3 transition-all duration-300 ${
+              showTheaterControls || showEqualizer
+                ? 'pointer-events-auto'
+                : 'pointer-events-none'
+            }`}
+            style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+          >
             {showEqualizer && (
               <div className="w-full animate-fadeIn">
                 <AudioVisualizerSuite frame={audioFrame} accentColor={lightingConfig.primaryColor} isPlaying={track.isPlaying} />
