@@ -24,6 +24,7 @@ interface PlayerStatusPanelProps {
   onConnectSpotify?: (clientId?: string) => void;
   onDisconnectSpotify?: () => void;
   onUploadLocalAudio?: () => void;
+  onSyncSpotifyNow?: () => void;
 }
 
 export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
@@ -42,6 +43,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   onConnectSpotify,
   onDisconnectSpotify,
   onUploadLocalAudio,
+  onSyncSpotifyNow,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResultTrack[]>([]);
@@ -218,18 +220,32 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
                 )}
               </div>
               <div className="text-emerald-200/80">
-                {spotifyDeviceName ? `Active Device: ${spotifyDeviceName}` : spotifyStatusMessage || 'Polling Spotify playback state...'}
+                {spotifyStatusMessage ||
+                  (spotifyDeviceName
+                    ? `Active Device: ${spotifyDeviceName}`
+                    : 'Spotify Connected — Checking playback...')}
               </div>
             </div>
-            {onUploadLocalAudio && (
-              <button
-                type="button"
-                onClick={onUploadLocalAudio}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all"
-              >
-                📁 Play Local Audio
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {onSyncSpotifyNow && (
+                <button
+                  type="button"
+                  onClick={onSyncSpotifyNow}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-xs font-semibold text-emerald-200 transition-all"
+                >
+                  ↻ Sync Now
+                </button>
+              )}
+              {onUploadLocalAudio && (
+                <button
+                  type="button"
+                  onClick={onUploadLocalAudio}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all"
+                >
+                  📁 Play Local Audio
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-3">

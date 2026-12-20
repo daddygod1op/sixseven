@@ -497,9 +497,10 @@ export function App() {
     handleSpotifyCallbackIfPresent().then((res) => {
       if (res.handled) {
         if (res.success) {
+          playbackSourceRef.current = 'external';
           setSpotifyConnected(true);
           setSpotifyProfile(res.profile || null);
-          setSpotifyStatusMessage(null);
+          setSpotifyStatusMessage('Checking playback...');
           setIsSpotifySynced(true);
           setThemeToast('Spotify connected!');
           setTimeout(() => setThemeToast(null), 2600);
@@ -509,6 +510,8 @@ export function App() {
           setActiveTab('players');
         }
       } else if (isSpotifyConnected()) {
+        playbackSourceRef.current = 'external';
+        setSpotifyStatusMessage('Checking playback...');
         fetchSpotifyProfile().then((prof) => {
           if (prof) setSpotifyProfile(prof);
         });
@@ -516,7 +519,70 @@ export function App() {
     });
   }, []);
 
-  // Poll official Spotify Web API when connected (Mode 1)
+  const syncSpotifyPlaybackOnce = async () => {
+    const res = await fetchSpotifyPlayback();
+
+    if (res.status === 'ok' && res.playback) {
+      const pb = res.playback;
+      setSpotifyDeviceName(pb.deviceName || null);
+      setSpotifyStatusMessage(
+        pb.isPlaying
+          ? `Now Playing on ${pb.deviceName || 'Spotify'}`
+          : `Playback Paused on ${pb.deviceName || 'Spotify'}`
+      );
+      setIsSpotifySynced(true);
+      audioEngine.pause();
+
+      const key = `${pb.title.toLowerCase()}::${pb.artist.toLowerCase()}`;
+      const isNew = lastSpotifyTrackRef.current !== key;
+      lastSpotifyTrackRef.current = key;
+
+      setTrack((prev) => ({
+        ...prev,
+        player: 'Spotify Web',
+        title: pb.title,
+        artist: pb.artist,
+        album: pb.album,
+        coverUrl: pb.coverUrl || prev.coverUrl || FALLBACK_COVER,
+        previewUrl: undefined,
+        durationMs: pb.durationMs,
+        positionMs: pb.progressMs,
+        isPlaying: pb.isPlaying,
+      }));
+
+      if (isNew) {
+        if (pb.coverUrl && lightingConfig.colorMode === 'auto') {
+          applyAlbumArtColors(pb.coverUrl);
+        }
+        syncLyricsForTrack(pb.title, pb.artist, pb.album, pb.durationMs);
+      }
+      return 5000;
+    }
+
+    if (res.status === 'idle') {
+      setSpotifyStatusMessage(res.message || 'No Active Spotify Playback');
+      setSpotifyDeviceName(null);
+      return 6000;
+    }
+
+    if (res.status === 'rate_limited') {
+      setSpotifyStatusMessage(res.message || 'Spotify API Rate Limited');
+      return Math.max(5000, (res.retryAfterSec || 10) * 1000);
+    }
+
+    if (res.status === 'unauthorized') {
+      setSpotifyConnected(false);
+      setSpotifyProfile(null);
+      setIsSpotifySynced(false);
+      setSpotifyStatusMessage(res.message || 'Spotify Session Expired — reconnect Spotify.');
+      return null;
+    }
+
+    setSpotifyStatusMessage(res.message || 'Spotify Access Restricted');
+    return 10000;
+  };
+
+  // Poll official Spotify Web API when connected (Mode 1) — pauses when tab hidden, respects 429 Retry-After
   useEffect(() => {
     if (!spotifyConnected) {
       setIsSpotifySynced(false);
@@ -524,59 +590,53 @@ export function App() {
     }
 
     let cancelled = false;
-    const poll = async () => {
-      if (cancelled || playbackSourceRef.current === 'internal') return;
-      const res = await fetchSpotifyPlayback();
+    let inFlight = false;
+    let timerId: number | null = null;
+
+    const scheduleNext = (delayMs: number) => {
       if (cancelled) return;
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(runPoll, delayMs);
+    };
 
-      if (res.status === 'ok' && res.playback) {
-        const pb = res.playback;
-        setSpotifyDeviceName(pb.deviceName || null);
-        setSpotifyStatusMessage(null);
-        setIsSpotifySynced(true);
-        audioEngine.pause();
+    const runPoll = async () => {
+      if (cancelled || inFlight) return;
+      if (document.hidden) {
+        scheduleNext(5000);
+        return;
+      }
+      if (playbackSourceRef.current === 'internal') {
+        setSpotifyStatusMessage('Spotify Connected (paused while playing local/built-in audio — click Sync Now to resume).');
+        scheduleNext(5000);
+        return;
+      }
 
-        const key = `${pb.title.toLowerCase()}::${pb.artist.toLowerCase()}`;
-        const isNew = lastSpotifyTrackRef.current !== key;
-        lastSpotifyTrackRef.current = key;
-
-        setTrack((prev) => ({
-          ...prev,
-          player: 'Spotify Web',
-          title: pb.title,
-          artist: pb.artist,
-          album: pb.album,
-          coverUrl: pb.coverUrl || prev.coverUrl || FALLBACK_COVER,
-          previewUrl: undefined,
-          durationMs: pb.durationMs,
-          positionMs: pb.progressMs,
-          isPlaying: pb.isPlaying,
-        }));
-
-        if (isNew) {
-          if (pb.coverUrl && lightingConfig.colorMode === 'auto') {
-            applyAlbumArtColors(pb.coverUrl);
-          }
-          syncLyricsForTrack(pb.title, pb.artist, pb.album, pb.durationMs);
+      inFlight = true;
+      try {
+        const nextDelay = await syncSpotifyPlaybackOnce();
+        if (nextDelay !== null) {
+          scheduleNext(nextDelay);
         }
-      } else if (res.status === 'idle') {
-        setSpotifyStatusMessage(res.message || null);
-        setSpotifyDeviceName(null);
-      } else if (res.status === 'unauthorized') {
-        setSpotifyConnected(false);
-        setSpotifyProfile(null);
-        setIsSpotifySynced(false);
-        setSpotifyStatusMessage(res.message || 'Spotify disconnected.');
-      } else if (res.status === 'restricted' || res.status === 'error') {
-        setSpotifyStatusMessage(res.message || null);
+      } finally {
+        inFlight = false;
       }
     };
 
-    poll();
-    const id = window.setInterval(poll, 3000);
+    const handleResume = () => {
+      if (!document.hidden && !cancelled) {
+        runPoll();
+      }
+    };
+
+    runPoll();
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
     };
   }, [spotifyConnected]);
 
@@ -717,17 +777,16 @@ export function App() {
 
   const hasDirectAudio = isPlayableDirectAudio(track.previewUrl);
 
-  // Sync playback position directly from audioElement (or wall-clock-accurate delta for external Spotify sync).
-  // For YouTube-backed inbuilt tracks (!hasDirectAudio && !isExternalSynced), YouTubeVideoPlayer.onTimeUpdate is the source of truth.
+  // Sync playback position directly from audioElement (or wall-clock-accurate delta for Spotify Web / external sync).
   useEffect(() => {
     if (!track.isPlaying) return;
-    if (!isExternalSynced && !hasDirectAudio) return;
+    if (!isExternalSynced && !isSpotifySynced && !hasDirectAudio) return;
     let lastTick = performance.now();
     const interval = setInterval(() => {
       const now = performance.now();
       const delta = Math.max(0, Math.min(250, now - lastTick));
       lastTick = now;
-      if (!isExternalSynced && hasDirectAudio) {
+      if (!isExternalSynced && !isSpotifySynced && hasDirectAudio) {
         const current = audioEngine.getCurrentTimeMs();
         if (current > 0) {
           setTrack((t) => ({ ...t, positionMs: current }));
@@ -735,12 +794,12 @@ export function App() {
       } else {
         setTrack((t) => ({
           ...t,
-          positionMs: t.positionMs >= t.durationMs ? 0 : t.positionMs + delta,
+          positionMs: t.positionMs >= t.durationMs ? t.durationMs : t.positionMs + delta,
         }));
       }
-    }, 33);
+    }, 50);
     return () => clearInterval(interval);
-  }, [track.isPlaying, track.durationMs, isExternalSynced, hasDirectAudio]);
+  }, [track.isPlaying, track.durationMs, isExternalSynced, isSpotifySynced, hasDirectAudio]);
 
   const toggleFavoriteTrack = (t: SearchResultTrack) => {
     setFavorites((prev) => {
@@ -2740,6 +2799,11 @@ export function App() {
                   setSpotifyStatusMessage('Disconnected from Spotify.');
                 }}
                 onUploadLocalAudio={() => localAudioInputRef.current?.click()}
+                onSyncSpotifyNow={() => {
+                  playbackSourceRef.current = 'external';
+                  setSpotifyStatusMessage('Checking playback...');
+                  syncSpotifyPlaybackOnce();
+                }}
               />
             </div>
           )}

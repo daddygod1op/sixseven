@@ -7,15 +7,22 @@ const STORAGE_KEYS = {
   accessToken: 'aurasync_spotify_access_token',
   refreshToken: 'aurasync_spotify_refresh_token',
   expiresAt: 'aurasync_spotify_expires_at',
+  scope: 'aurasync_spotify_scope',
   profile: 'aurasync_spotify_profile',
 };
 
-const SPOTIFY_SCOPES = [
+export const REQUIRED_SPOTIFY_SCOPES = [
   'user-read-currently-playing',
   'user-read-playback-state',
+];
+
+const SPOTIFY_SCOPES = [
+  ...REQUIRED_SPOTIFY_SCOPES,
   'user-modify-playback-state',
   'user-read-private',
 ].join(' ');
+
+const DEFAULT_SPOTIFY_CLIENT_ID = 'a91e3e083c4c499ba5474251f09db68e';
 
 export interface SpotifyProfile {
   id: string;
@@ -33,15 +40,29 @@ export interface SpotifyPlaybackState {
   durationMs: number;
   progressMs: number;
   deviceName?: string;
+  deviceType?: string;
   trackId?: string;
+}
+
+export type SpotifyPlaybackResultStatus =
+  | 'ok'
+  | 'idle'
+  | 'unauthorized'
+  | 'restricted'
+  | 'rate_limited'
+  | 'error';
+
+export interface SpotifyPlaybackResult {
+  status: SpotifyPlaybackResultStatus;
+  playback?: SpotifyPlaybackState;
+  message?: string;
+  retryAfterSec?: number;
 }
 
 export function getSpotifyRedirectUri(): string {
   if (typeof window === 'undefined') return 'https://sixseven-dyd0.onrender.com/callback';
   return `${window.location.origin}/callback`;
 }
-
-const DEFAULT_SPOTIFY_CLIENT_ID = 'a91e3e083c4c499ba5474251f09db68e';
 
 export function getSpotifyClientId(): string {
   const envId = (import.meta as any).env?.VITE_SPOTIFY_CLIENT_ID;
@@ -89,6 +110,17 @@ export function isSpotifyConnected(): boolean {
   }
 }
 
+export function hasRequiredSpotifyScopes(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.scope);
+    if (!raw) return true; // Older tokens without stored scope string will be verified by API response
+    const granted = new Set(raw.split(/\s+/).filter(Boolean));
+    return REQUIRED_SPOTIFY_SCOPES.every((s) => granted.has(s));
+  } catch {
+    return true;
+  }
+}
+
 export function getStoredSpotifyProfile(): SpotifyProfile | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.profile);
@@ -103,6 +135,7 @@ export function disconnectSpotify() {
     localStorage.removeItem(STORAGE_KEYS.accessToken);
     localStorage.removeItem(STORAGE_KEYS.refreshToken);
     localStorage.removeItem(STORAGE_KEYS.expiresAt);
+    localStorage.removeItem(STORAGE_KEYS.scope);
     localStorage.removeItem(STORAGE_KEYS.profile);
     localStorage.removeItem(STORAGE_KEYS.verifier);
     localStorage.removeItem(STORAGE_KEYS.state);
@@ -133,6 +166,7 @@ export async function startSpotifyLogin(customClientId?: string): Promise<void> 
     state,
     code_challenge_method: 'S256',
     code_challenge: challenge,
+    show_dialog: 'true',
   });
 
   window.location.assign(`https://accounts.spotify.com/authorize?${params.toString()}`);
@@ -154,7 +188,6 @@ export async function handleSpotifyCallbackIfPresent(): Promise<{
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
 
-  // Clean URL immediately
   window.history.replaceState({}, document.title, '/');
 
   if (error) {
@@ -169,10 +202,10 @@ export async function handleSpotifyCallbackIfPresent(): Promise<{
   const clientId = getSpotifyClientId();
 
   if (expectedState && state !== expectedState) {
-    return { handled: true, success: false, error: 'OAuth state mismatch. Please try connecting again.' };
+    return { handled: true, success: false, error: 'OAuth state mismatch. Please reconnect Spotify.' };
   }
   if (!verifier || !clientId) {
-    return { handled: true, success: false, error: 'Missing PKCE verifier or Client ID. Please reconnect.' };
+    return { handled: true, success: false, error: 'Missing PKCE verifier or Client ID. Please reconnect Spotify.' };
   }
 
   const body = new URLSearchParams({
@@ -206,11 +239,14 @@ export async function handleSpotifyCallbackIfPresent(): Promise<{
   return { handled: true, success: true, profile };
 }
 
-function storeTokens(data: { access_token: string; refresh_token?: string; expires_in?: number }) {
+function storeTokens(data: { access_token: string; refresh_token?: string; expires_in?: number; scope?: string }) {
   const expiresInMs = (data.expires_in || 3600) * 1000;
   localStorage.setItem(STORAGE_KEYS.accessToken, data.access_token);
   if (data.refresh_token) {
     localStorage.setItem(STORAGE_KEYS.refreshToken, data.refresh_token);
+  }
+  if (data.scope) {
+    localStorage.setItem(STORAGE_KEYS.scope, data.scope);
   }
   localStorage.setItem(STORAGE_KEYS.expiresAt, String(Date.now() + expiresInMs - 30000));
 }
@@ -271,56 +307,114 @@ export async function fetchSpotifyProfile(): Promise<SpotifyProfile | null> {
   }
 }
 
-export async function fetchSpotifyPlayback(): Promise<{
-  status: 'ok' | 'idle' | 'unauthorized' | 'restricted' | 'error';
-  playback?: SpotifyPlaybackState;
-  message?: string;
-}> {
+export function parseSpotifyPlaybackPayload(data: any): SpotifyPlaybackState | null {
+  const item = data?.item;
+  if (!item || typeof item !== 'object') return null;
+
+  const artists = Array.isArray(item.artists)
+    ? item.artists.map((a: any) => a?.name).filter(Boolean).join(', ')
+    : item.show?.publisher || 'Unknown Artist';
+
+  const coverUrl =
+    item.album?.images?.[0]?.url ||
+    item.images?.[0]?.url ||
+    '';
+
+  return {
+    isPlaying: Boolean(data.is_playing),
+    title: item.name || 'Unknown Track',
+    artist: artists || 'Unknown Artist',
+    album: item.album?.name || item.show?.name || 'Spotify',
+    coverUrl,
+    durationMs: Number(item.duration_ms) || 180000,
+    progressMs: Number(data.progress_ms) || 0,
+    deviceName: data.device?.name,
+    deviceType: data.device?.type,
+    trackId: item.id,
+  };
+}
+
+export async function fetchSpotifyPlayback(
+  fetcher: typeof fetch = fetch,
+  retriedAfter401 = false
+): Promise<SpotifyPlaybackResult> {
   const token = await getValidSpotifyToken();
-  if (!token) return { status: 'unauthorized', message: 'Spotify session expired. Please reconnect.' };
+  if (!token) {
+    return { status: 'unauthorized', message: 'Spotify Session Expired — please reconnect Spotify.' };
+  }
+
+  if (!hasRequiredSpotifyScopes()) {
+    return {
+      status: 'restricted',
+      message: 'Spotify permissions missing (user-read-playback-state). Please disconnect and reconnect Spotify.',
+    };
+  }
+
+  const headers = { Authorization: `Bearer ${token}` };
 
   try {
-    const res = await fetch('https://api.spotify.com/v1/me/player', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.status === 204) {
-      return { status: 'idle', message: 'No active Spotify playback detected. Play a song in Spotify.' };
-    }
-    if (res.status === 401) {
+    // 1. Primary endpoint: GET /v1/me/player (includes device + playback state)
+    let res = await fetcher('https://api.spotify.com/v1/me/player', { headers });
+
+    if (res.status === 401 && !retriedAfter401) {
       const refreshed = await refreshSpotifyToken();
-      if (!refreshed) return { status: 'unauthorized', message: 'Spotify session expired. Please reconnect.' };
-      return fetchSpotifyPlayback();
+      if (!refreshed) {
+        return { status: 'unauthorized', message: 'Spotify Session Expired — please reconnect Spotify.' };
+      }
+      return fetchSpotifyPlayback(fetcher, true);
     }
+
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers?.get?.('Retry-After')) || 10;
+      return {
+        status: 'rate_limited',
+        retryAfterSec: retryAfter,
+        message: `Spotify API Rate Limited — retrying in ${retryAfter}s.`,
+      };
+    }
+
     if (res.status === 403) {
       return {
         status: 'restricted',
-        message: 'Spotify API access restricted (check Development Mode user allowlist in Spotify Dashboard).',
+        message: 'Spotify Access Restricted — check Development Mode user allowlist or reauthorize permissions.',
       };
     }
-    if (!res.ok) {
-      return { status: 'error', message: `Spotify API error (${res.status}).` };
+
+    if (res.status === 200) {
+      const data = await res.json();
+      const parsed = parseSpotifyPlaybackPayload(data);
+      if (parsed) {
+        return { status: 'ok', playback: parsed };
+      }
     }
 
-    const data = await res.json();
-    const item = data?.item;
-    if (!item) {
-      return { status: 'idle', message: 'No active track on Spotify.' };
+    // 2. Fallback endpoint: GET /v1/me/player/currently-playing (handles cases where /v1/me/player returns 204 or omits item)
+    if (res.status === 204 || res.status === 200) {
+      res = await fetcher('https://api.spotify.com/v1/me/player/currently-playing', { headers });
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers?.get?.('Retry-After')) || 10;
+        return {
+          status: 'rate_limited',
+          retryAfterSec: retryAfter,
+          message: `Spotify API Rate Limited — retrying in ${retryAfter}s.`,
+        };
+      }
+      if (res.status === 200) {
+        const data = await res.json();
+        const parsed = parseSpotifyPlaybackPayload(data);
+        if (parsed) {
+          return { status: 'ok', playback: parsed };
+        }
+      }
+      if (res.status === 204 || res.status === 200) {
+        return {
+          status: 'idle',
+          message: 'No Active Spotify Playback — start playing a track in Spotify Desktop or Mobile.',
+        };
+      }
     }
 
-    return {
-      status: 'ok',
-      playback: {
-        isPlaying: Boolean(data.is_playing),
-        title: item.name || 'Unknown Track',
-        artist: Array.isArray(item.artists) ? item.artists.map((a: any) => a.name).join(', ') : 'Unknown Artist',
-        album: item.album?.name || 'Spotify',
-        coverUrl: item.album?.images?.[0]?.url || '',
-        durationMs: item.duration_ms || 180000,
-        progressMs: data.progress_ms || 0,
-        deviceName: data.device?.name,
-        trackId: item.id,
-      },
-    };
+    return { status: 'error', message: `Spotify API returned HTTP ${res.status}.` };
   } catch (err: any) {
     return { status: 'error', message: err?.message || 'Network error reaching Spotify API.' };
   }
@@ -331,7 +425,7 @@ export async function sendSpotifyPlaybackCommand(
   value?: number
 ): Promise<{ ok: boolean; error?: string }> {
   const token = await getValidSpotifyToken();
-  if (!token) return { ok: false, error: 'Not connected to Spotify.' };
+  if (!token) return { ok: false, error: 'Spotify Session Expired — please reconnect Spotify.' };
 
   let method = 'POST';
   let endpoint = '';
@@ -365,7 +459,10 @@ export async function sendSpotifyPlaybackCommand(
     if (res.status === 404) {
       return { ok: false, error: 'No active Spotify device found.' };
     }
-    return { ok: false, error: `Spotify command failed (${res.status}).` };
+    if (res.status === 429) {
+      return { ok: false, error: 'Spotify API Rate Limited — please wait a few seconds.' };
+    }
+    return { ok: false, error: `Spotify command failed (HTTP ${res.status}).` };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network error.' };
   }
