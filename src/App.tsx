@@ -3364,7 +3364,7 @@ export function App() {
                     toggleVideoPlayback();
                   }
                 }}
-                className={`w-full h-full min-h-0 max-h-[68dvh] overflow-hidden flex items-center justify-center cursor-pointer transition-all duration-500 ${
+                className={`w-full h-full min-h-0 overflow-hidden flex items-center justify-center cursor-pointer transition-all duration-500 ${
                   theaterFocus === 'split'
                     ? 'col-span-7'
                     : 'max-w-5xl'
