@@ -168,8 +168,8 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     <div
       className={`relative w-full h-full overflow-hidden flex flex-col justify-between select-none ${
         isStandby
-          ? 'min-h-[100dvh] px-4 py-4 sm:px-8 sm:py-6'
-          : 'min-h-[460px] sm:min-h-[500px] rounded-3xl px-4 py-4 sm:px-7 sm:py-6'
+          ? 'h-[100dvh] overflow-y-auto px-3 py-2 sm:px-8 sm:py-5'
+          : 'min-h-[420px] sm:min-h-[480px] rounded-3xl px-4 py-4 sm:px-7 sm:py-6'
       }`}
       style={{
         paddingTop: isStandby ? 'max(16px, env(safe-area-inset-top))' : undefined,
@@ -224,24 +224,24 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
       </div>
 
       {/* Main Composition: Left Turntable + Album Sleeve, Right Editorial Controls */}
-      <div className="relative z-20 flex-1 flex flex-col lg:flex-row landscape:flex-row items-center justify-center gap-6 sm:gap-10 lg:gap-14 py-3 sm:py-4">
+      <div className="relative z-20 flex-1 min-h-0 flex flex-col lg:flex-row landscape:flex-row items-center justify-center gap-4 sm:gap-8 lg:gap-14 py-1 sm:py-3">
         {/* LEFT: Album Sleeve + Cream Vinyl Platter + Mechanical Tonearm */}
         <div className="relative flex items-center justify-center shrink-0">
           {/* Warm Amber Ambient Halo */}
           <div
-            className="absolute -inset-6 rounded-full blur-2xl pointer-events-none transition-opacity duration-300"
+            className="absolute -inset-4 sm:-inset-6 rounded-full blur-2xl pointer-events-none transition-opacity duration-300"
             style={{
               background: `radial-gradient(circle, rgba(249,115,22,${0.2 + reactiveEnergy * 0.22}), transparent 70%)`,
               transform: `scale(${1 + reactiveEnergy * 0.06})`,
             }}
           />
 
-          {/* Turntable Stage Box (Sleeve peeking left + Vinyl overlapping right + Tonearm top-right) */}
+          {/* Turntable Stage Box (Viewport-height-aware so landscape iPhones never clip controls!) */}
           <div
             className="relative flex items-center justify-center"
             style={{
-              width: isStandby ? 'clamp(255px, 68vw, 390px)' : 'clamp(245px, 62vw, 340px)',
-              height: isStandby ? 'clamp(240px, 64vw, 360px)' : 'clamp(230px, 58vw, 315px)',
+              width: isStandby ? 'min(62vw, 56dvh, 380px)' : 'min(60vw, 48dvh, 330px)',
+              height: isStandby ? 'min(58vw, 52dvh, 350px)' : 'min(56vw, 45dvh, 305px)',
             }}
           >
             {/* Album Cover Sleeve peeking out on the left (matching reference) */}
@@ -390,7 +390,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
         </div>
 
         {/* RIGHT: Editorial Track Info, Progress & Glass Capsule Controls */}
-        <div className="w-full max-w-sm flex flex-col items-center lg:items-start landscape:items-start text-center lg:text-left landscape:text-left space-y-4">
+        <div className="w-full max-w-sm flex flex-col items-center lg:items-start landscape:items-start text-center lg:text-left landscape:text-left space-y-2.5 sm:space-y-4">
           <div className="w-full space-y-1">
             <div className="flex items-center justify-center lg:justify-start landscape:justify-start gap-2 text-[10px] font-mono uppercase tracking-[0.22em] text-[#d5c3ae]/65">
               <span>{track.isPlaying ? 'Now Playing' : 'Paused'}</span>
@@ -507,8 +507,8 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
         </div>
       </div>
 
-      {/* Subtle Gesture Hint */}
-      <div className="relative z-20 text-center text-[10px] font-mono text-[#d5c3ae]/40">
+      {/* Subtle Gesture Hint (Hidden on short landscape screens to keep transport controls visible) */}
+      <div className="relative z-20 text-center text-[10px] font-mono text-[#d5c3ae]/40 landscape:hidden lg:landscape:block">
         Tap vinyl or tonearm to play/pause • Drag platter to scratch & seek
       </div>
     </div>

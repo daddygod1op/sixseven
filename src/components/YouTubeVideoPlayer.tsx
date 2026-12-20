@@ -48,6 +48,15 @@ function writeCache(cache: Record<string, YouTubeSearchResult[]>) {
   }
 }
 
+function hasLocalBackend(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    Boolean((window as any).electronAPI) ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1'
+  );
+}
+
 function getApiBase(): string {
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && window.location.port !== '5173') {
     return '';
@@ -89,6 +98,8 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
   onEndedRef.current = onEnded;
 
   const [isLoading, setIsLoading] = useState(false);
+  const [webVideoUrl, setWebVideoUrl] = useState<string | null>(null);
+  const webVideoRef = useRef<HTMLVideoElement | null>(null);
   const [errorInfo, setErrorInfo] = useState<{ message: string; watchUrl?: string } | null>(null);
   const [apiReady, setApiReady] = useState(Boolean(window.YT && window.YT.Player));
 
@@ -250,8 +261,36 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
     const loadSongVideo = async () => {
       triedLyricFallbackRef.current = false;
       setErrorInfo(null);
+      setWebVideoUrl(null);
       setIsLoading(true);
       onStatusMessage?.(null);
+
+      // Web Mode (static hosting): use CORS-enabled iTunes Music Video API instead of Electron /api/search
+      if (!hasLocalBackend()) {
+        try {
+          const res = await fetch(
+            `https://itunes.apple.com/search?term=${encodeURIComponent(`${title} ${artist}`.trim())}&media=musicVideo&entity=musicVideo&limit=3`
+          );
+          if (res.ok) {
+            const json = await res.json();
+            const hit = Array.isArray(json?.results) ? json.results.find((r: any) => Boolean(r.previewUrl)) : null;
+            if (!cancelled && hit?.previewUrl) {
+              setWebVideoUrl(hit.previewUrl);
+              setIsLoading(false);
+              return;
+            }
+          }
+        } catch {}
+        if (!cancelled) {
+          setIsLoading(false);
+          const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${title} ${artist}`.trim())}`;
+          setErrorInfo({
+            message: 'No embeddable music video stream found for this track.',
+            watchUrl: ytSearchUrl,
+          });
+        }
+        return;
+      }
 
       const query = isVisible ? `${title} ${artist}`.trim() : `${title} ${artist} audio`.trim();
       const cacheKey = query.toLowerCase();
@@ -412,36 +451,59 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
     }
   }, [positionMs, isVisible]);
 
+  // Sync HTML5 Web Music Video play/pause when webVideoUrl is active
+  useEffect(() => {
+    const vid = webVideoRef.current;
+    if (!vid || !webVideoUrl) return;
+    vid.muted = Boolean(muted);
+    if (isPlaying && isVisible) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [webVideoUrl, isPlaying, isVisible, muted]);
+
   return (
     <div
-      className={`absolute inset-0 w-full h-full min-w-[200px] min-h-[200px] bg-black transition-opacity duration-300 ${
+      className={`absolute inset-0 w-full h-full transition-opacity duration-300 ${
         isVisible ? 'opacity-100 pointer-events-auto z-10' : 'opacity-0 pointer-events-none -z-10'
       }`}
     >
-      {/* Persistent YT.Player target (never unmounted, never display:none) */}
-      <div
-        ref={containerRef}
-        className="w-full h-full min-w-[200px] min-h-[200px] [&>iframe]:w-full [&>iframe]:h-full"
-      />
+      {webVideoUrl ? (
+        <video
+          ref={webVideoRef}
+          src={webVideoUrl}
+          playsInline
+          autoPlay={isPlaying && isVisible}
+          loop
+          muted={Boolean(muted)}
+          className="w-full h-full object-cover bg-black"
+        />
+      ) : (
+        <div
+          ref={containerRef}
+          className={`w-full h-full [&>iframe]:w-full [&>iframe]:h-full ${hasLocalBackend() ? 'bg-black' : 'bg-transparent'}`}
+        />
+      )}
 
-      {/* Loading / Error State (only shown when player is not actively displaying video) */}
+      {/* Loading / Fallback State */}
       {isVisible && isLoading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-white/70 text-xs tracking-widest uppercase">
+        <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm text-white/75 text-xs tracking-widest uppercase">
           Loading video...
         </div>
       )}
 
-      {isVisible && errorInfo && !isLoading && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
-          <div className="text-xs text-white/75">{errorInfo.message}</div>
+      {isVisible && !webVideoUrl && errorInfo && !isLoading && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/45 backdrop-blur-xs px-4 text-center">
+          <div className="text-[11px] sm:text-xs text-white/80">{errorInfo.message}</div>
           {errorInfo.watchUrl && (
             <a
               href={errorInfo.watchUrl}
               target="_blank"
               rel="noreferrer"
-              className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-medium text-white transition-colors"
+              className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-medium text-white transition-colors"
             >
-              Watch on YouTube
+              Watch on YouTube ↗
             </a>
           )}
         </div>

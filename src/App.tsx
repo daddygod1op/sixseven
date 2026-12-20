@@ -297,6 +297,10 @@ export function App() {
         e.preventDefault();
         setIsSearchOverlayOpen((prev) => !prev);
       } else if (e.key === 'Escape') {
+        if (isMotionArtMode || isTheaterMode) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         if (isMotionArtMode) setIsMotionArtMode(false);
         if (isTheaterMode) {
           setIsTheaterMode(false);
@@ -1591,25 +1595,27 @@ export function App() {
               <option value="Apple Music">🔴 Apple Music</option>
               <option value="System Media">🪟 Windows Media</option>
             </select>
-          ) : (
+          ) : null}
+          {/* Local Audio Upload (Desktop Bar) */}
+          {!isDesktopApp && (
             <button
               onClick={() => localAudioInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all flex items-center gap-1"
+              className="hidden md:flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all items-center gap-1"
               title="Play a local audio file (MP3, WAV, M4A, OGG)"
             >
               <Upload className="w-3 h-3" />
-              <span className="hidden sm:inline">Local Audio</span>
+              <span>Local Audio</span>
             </button>
           )}
 
-          {/* StandBy Vinyl Button */}
+          {/* StandBy Vinyl Button (Desktop Bar — mobile uses bottom nav) */}
           <button
             onClick={() => setIsStandbyVinyl(true)}
-            className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all flex items-center gap-1"
+            className="hidden md:flex px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all items-center gap-1"
             title="Open Fullscreen Vinyl StandBy Mode"
           >
             <Disc3 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Vinyl</span>
+            <span>Vinyl</span>
           </button>
 
           {/* Mic / Live System Audio Toggle */}
@@ -1675,10 +1681,10 @@ export function App() {
             ))}
           </div>
 
-          {/* Queue & Recommendations Toggle */}
+          {/* Queue & Recommendations Toggle (Desktop Bar) */}
           <button
             onClick={() => setIsQueueOpen((prev) => !prev)}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1 border ${
+            className={`hidden md:flex px-2.5 py-1 rounded-full text-[11px] font-medium transition-all items-center gap-1 border ${
               isQueueOpen
                 ? 'bg-indigo-500/25 border-indigo-400/50 text-indigo-200'
                 : 'bg-white/[0.04] border-white/[0.08] text-white/70 hover:text-white'
@@ -1689,14 +1695,14 @@ export function App() {
             {queue.length > 0 && <span className="text-[10px] font-mono">{queue.length}</span>}
           </button>
 
-          {/* Persistent Dark / Light Mode Toggle */}
+          {/* Persistent Dark / Light Mode Toggle (Desktop Bar) */}
           <button
             onClick={() => {
               const next = !isLightMode;
               setIsLightMode(next);
               localStorage.setItem('aurasync_theme_mode', next ? 'light' : 'dark');
             }}
-            className="p-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/70 hover:text-white transition-all"
+            className="hidden md:flex p-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/70 hover:text-white transition-all"
             title={isLightMode ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           >
             {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
@@ -1737,10 +1743,10 @@ export function App() {
             </button>
           )}
 
-          {/* Motion Artwork Mode (Lumn Lock-Screen Player) */}
+          {/* Motion Artwork Mode (Desktop Bar) */}
           <button
             onClick={() => setIsMotionArtMode(true)}
-            className="px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-full text-[11px] font-medium text-white/70 hover:text-white transition-all flex items-center gap-1"
+            className="hidden md:flex px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-full text-[11px] font-medium text-white/70 hover:text-white transition-all items-center gap-1"
             title="Open Fullscreen Motion Artwork & Lock-Screen Controls (M)"
           >
             <span>🖼️</span>
@@ -1898,8 +1904,8 @@ export function App() {
           {/* TAB 1: HOME DASHBOARD */}
           {activeTab === 'home' && (
             <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
-              {/* Top Banner with DJ Studio Button & Quick Toggles */}
-              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              {/* Top Banner with DJ Studio Button & Quick Toggles (Hidden on mobile so player is front-and-center) */}
+              <div className="hidden md:flex flex-wrap items-center justify-between gap-3 sm:gap-4">
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     onClick={() => setIsDjModalOpen(true)}
@@ -3145,11 +3151,26 @@ export function App() {
       {/* Fullscreen Theater Mode Overlay */}
       {isTheaterMode && (
         <div
-          className="fixed inset-0 z-50 flex flex-col justify-between px-12 py-10 overflow-hidden animate-fadeIn select-none"
+          className="fixed inset-0 z-50 h-[100dvh] w-full flex flex-col justify-between px-3 sm:px-8 lg:px-12 py-3 sm:py-8 overflow-hidden animate-fadeIn select-none"
           style={{
+            paddingTop: 'max(12px, env(safe-area-inset-top))',
+            paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
             background: `linear-gradient(135deg, #070a14 0%, #0d1224 50%, #090c17 100%)`,
           }}
         >
+          {/* Always-accessible Exit Theater button (works on mobile touch & desktop without Esc) */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsTheaterMode(false);
+              setTheaterFocus('split');
+            }}
+            className="absolute top-3 right-3 sm:top-6 sm:right-6 z-50 min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.2] backdrop-blur-xl border border-white/20 text-xs font-semibold text-white/90 flex items-center gap-1.5 transition-all"
+            title="Exit Theater Mode"
+          >
+            <span>✕</span>
+            <span>Exit</span>
+          </button>
           {/* Dynamic Blurred Album-Art Mesh Gradient Backdrop (Deep & Rich) */}
           <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
             {track.coverUrl && (
@@ -3189,11 +3210,11 @@ export function App() {
             </div>
           )}
 
-          {/* Interactive Theater Stage (Spacious 40/60 Split | Double-click Cover -> Center | Double-click Lyrics -> Blurred Cover BG + Centered Lyrics | Triple-click / W -> Video | Grab & Drag -> 3D Tilt) */}
+          {/* Interactive Theater Stage (Side-by-side Split on BOTH mobile portrait & desktop | Double-click Cover -> Center | Double-click Lyrics -> Centered Lyrics) */}
           <div
             className={`relative z-20 flex-1 items-center max-w-7xl mx-auto w-full min-h-0 transition-all duration-500 ${
               theaterFocus === 'split'
-                ? 'grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12'
+                ? 'grid grid-cols-12 gap-3 sm:gap-6 lg:gap-12'
                 : 'flex justify-center'
             }`}
           >
@@ -3226,17 +3247,17 @@ export function App() {
                 }}
                 onPointerUp={() => setCoverTilt({ rx: 0, ry: 0, dragging: false, gx: 50, gy: 50 })}
                 onPointerLeave={() => setCoverTilt({ rx: 0, ry: 0, dragging: false, gx: 50, gy: 50 })}
-                className={`flex flex-col items-center justify-center select-none ${
+                className={`flex flex-col items-center justify-center select-none min-w-0 ${
                   theaterFocus === 'cover' && isVideoMode
                     ? ''
                     : theaterFocus === 'split'
-                    ? 'md:col-span-5'
+                    ? 'col-span-5'
                     : ''
                 } ${coverTilt.dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
                 style={theaterFocus === 'cover' && isVideoMode ? undefined : { perspective: '1100px' }}
               >
                 <div
-                  className={theaterFocus === 'cover' && isVideoMode ? 'fixed inset-0 z-10 w-screen h-screen' : 'relative'}
+                  className={theaterFocus === 'cover' && isVideoMode ? 'fixed inset-0 z-10 w-full h-[100dvh]' : 'relative w-full flex justify-center'}
                   style={
                     theaterFocus === 'cover' && isVideoMode
                       ? undefined
@@ -3251,19 +3272,19 @@ export function App() {
                 >
                   {!(theaterFocus === 'cover' && isVideoMode) && (
                     <div
-                      className="absolute -inset-6 rounded-[40px] opacity-40 blur-3xl transition-colors duration-1000 pointer-events-none"
+                      className="absolute -inset-4 sm:-inset-6 rounded-[40px] opacity-40 blur-3xl transition-colors duration-1000 pointer-events-none"
                       style={{
                         background: `radial-gradient(circle, ${lightingConfig.primaryColor}, ${lightingConfig.secondaryColor}, transparent 70%)`,
                       }}
                     />
                   )}
                   <div
-                    className={`overflow-hidden transition-all duration-500 min-w-[200px] min-h-[200px] ${
+                    className={`overflow-hidden transition-all duration-500 ${
                       theaterFocus === 'cover' && isVideoMode
-                        ? 'w-screen h-screen rounded-none border-0'
+                        ? 'w-full h-[100dvh] rounded-none border-0'
                         : theaterFocus === 'cover'
-                        ? 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-80 sm:w-[420px] lg:w-[460px]'
-                        : 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-64 sm:w-72 lg:w-[360px]'
+                        ? 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-64 sm:w-[380px] lg:w-[440px]'
+                        : 'relative aspect-square rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15 w-full max-w-[148px] sm:max-w-[260px] lg:max-w-[360px]'
                     }`}
                   >
                     <img
@@ -3310,9 +3331,9 @@ export function App() {
                   </div>
                 </div>
                 {!(theaterFocus === 'cover' && isVideoMode) && (
-                  <div className="mt-6 text-center max-w-md px-4">
-                    <h2 className="text-2xl font-bold text-white tracking-tight truncate">{track.title}</h2>
-                    <p className="text-sm font-medium text-white/60 truncate mt-1">{track.artist}</p>
+                  <div className="mt-3 sm:mt-6 text-center max-w-full px-1 sm:px-4">
+                    <h2 className="text-sm sm:text-2xl font-bold text-white tracking-tight truncate">{track.title}</h2>
+                    <p className="text-[11px] sm:text-sm font-medium text-white/60 truncate mt-0.5 sm:mt-1">{track.artist}</p>
                   </div>
                 )}
               </div>
@@ -3328,9 +3349,9 @@ export function App() {
                     toggleVideoPlayback();
                   }
                 }}
-                className={`w-full h-full min-h-[380px] flex items-center justify-center cursor-pointer transition-all duration-500 ${
+                className={`w-full h-full min-h-0 max-h-[68dvh] overflow-hidden flex items-center justify-center cursor-pointer transition-all duration-500 ${
                   theaterFocus === 'split'
-                    ? 'md:col-span-7'
+                    ? 'col-span-7'
                     : 'max-w-5xl'
                 }`}
               >
@@ -3362,7 +3383,7 @@ export function App() {
               </div>
             )}
             <div
-              className={`flex items-center justify-center gap-5 transition-all duration-300 ${
+              className={`flex flex-wrap items-center justify-center gap-2 sm:gap-4 transition-all duration-300 ${
                 showTheaterControls
                   ? 'opacity-100 translate-y-0 pointer-events-auto'
                   : 'opacity-0 translate-y-3 pointer-events-none'
