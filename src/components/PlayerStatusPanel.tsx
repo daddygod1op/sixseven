@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { LyricsData, TrackInfo } from '../types';
 import { searchOnlineTrack, SearchResultTrack, POPULAR_TRACKS } from '../services/playerConnect';
+import {
+  SpotifyProfile,
+  getSpotifyClientId,
+  getSpotifyRedirectUri,
+  setSpotifyClientId,
+} from '../services/spotifyAuth';
 
 interface PlayerStatusPanelProps {
   track: TrackInfo;
@@ -11,6 +17,13 @@ interface PlayerStatusPanelProps {
   onSelectPlayer?: (player: string) => void;
   onLoadTrack?: (track: SearchResultTrack) => void;
   onSendCommand?: (command: string) => void;
+  spotifyConnected?: boolean;
+  spotifyProfile?: SpotifyProfile | null;
+  spotifyStatusMessage?: string | null;
+  spotifyDeviceName?: string | null;
+  onConnectSpotify?: (clientId?: string) => void;
+  onDisconnectSpotify?: () => void;
+  onUploadLocalAudio?: () => void;
 }
 
 export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
@@ -22,11 +35,21 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   onSelectPlayer,
   onLoadTrack,
   onSendCommand,
+  spotifyConnected = false,
+  spotifyProfile = null,
+  spotifyStatusMessage = null,
+  spotifyDeviceName = null,
+  onConnectSpotify,
+  onDisconnectSpotify,
+  onUploadLocalAudio,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResultTrack[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [desktopNotice, setDesktopNotice] = useState<string | null>(null);
+  const [clientIdInput, setClientIdInput] = useState(() => getSpotifyClientId());
+  const [copiedUri, setCopiedUri] = useState(false);
+  const redirectUri = getSpotifyRedirectUri();
 
   const isDesktopApp = Boolean(typeof window !== 'undefined' && (window as any).electronAPI);
   const isPlayerRunning = Boolean(track.player && track.player !== 'None');
@@ -153,6 +176,112 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Mode 1: Official Spotify Web API (OAuth PKCE) */}
+      <div className="bg-slate-950/85 border border-emerald-500/30 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-bold text-white flex items-center gap-2">
+              <span>🟢</span>
+              <span>Spotify Web API Connect (OAuth PKCE)</span>
+              {spotifyConnected && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  ● CONNECTED
+                </span>
+              )}
+            </h4>
+            <p className="text-xs text-slate-400 mt-1">
+              Sync live track metadata, album artwork, and playback progress from your Spotify account on mobile & desktop.
+            </p>
+          </div>
+          {spotifyConnected && onDisconnectSpotify && (
+            <button
+              type="button"
+              onClick={onDisconnectSpotify}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-300 transition-all"
+            >
+              Disconnect Spotify
+            </button>
+          )}
+        </div>
+
+        {spotifyConnected ? (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-bold text-white">
+                Account: {spotifyProfile?.display_name || spotifyProfile?.id || 'Spotify User'}
+                {spotifyProfile?.product && (
+                  <span className="ml-2 text-[10px] uppercase px-2 py-0.5 rounded bg-white/10 text-emerald-300">
+                    {spotifyProfile.product}
+                  </span>
+                )}
+              </div>
+              <div className="text-emerald-200/80">
+                {spotifyDeviceName ? `Active Device: ${spotifyDeviceName}` : spotifyStatusMessage || 'Polling Spotify playback state...'}
+              </div>
+            </div>
+            {onUploadLocalAudio && (
+              <button
+                type="button"
+                onClick={onUploadLocalAudio}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-all"
+              >
+                📁 Play Local Audio
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {spotifyStatusMessage && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                {spotifyStatusMessage}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-8 space-y-1">
+                <label className="text-[11px] font-semibold text-slate-300 block">
+                  Spotify App Client ID (from developer.spotify.com/dashboard)
+                </label>
+                <input
+                  type="text"
+                  value={clientIdInput}
+                  onChange={(e) => {
+                    setClientIdInput(e.target.value);
+                    setSpotifyClientId(e.target.value);
+                  }}
+                  placeholder="Paste your 32-character Spotify Client ID..."
+                  className="w-full min-h-[44px] bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <button
+                  type="button"
+                  onClick={() => onConnectSpotify?.(clientIdInput)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-lg shadow-emerald-600/25"
+                >
+                  Connect Spotify
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2">
+              <span className="truncate">
+                Redirect URI: <code className="text-emerald-300 select-all">{redirectUri}</code>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(redirectUri);
+                  setCopiedUri(true);
+                  setTimeout(() => setCopiedUri(false), 1800);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold shrink-0"
+              >
+                {copiedUri ? 'Copied!' : 'Copy URI'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Direct Online Song Search & Immediate Sync */}

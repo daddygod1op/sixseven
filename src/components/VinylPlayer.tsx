@@ -1,5 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, SkipBack, SkipForward, Disc3, Mic2, Maximize2, Minimize2 } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import {
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Mic2,
+  Maximize2,
+  Minimize2,
+  Heart,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { AudioFrame, LyricLine, TrackInfo } from '../types';
 import { FALLBACK_COVER } from '../services/playerConnect';
 
@@ -10,6 +21,11 @@ interface VinylPlayerProps {
   secondaryColor: string;
   currentLine?: LyricLine | null;
   isStandby?: boolean;
+  isAudioReactive?: boolean;
+  isFavorite?: boolean;
+  volume?: number;
+  onVolumeChange?: (vol: number) => void;
+  onToggleFavorite?: () => void;
   onToggleStandby?: () => void;
   onSwitchToLyrics?: () => void;
   onPlayPause: () => void;
@@ -32,6 +48,11 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
   secondaryColor,
   currentLine,
   isStandby = false,
+  isAudioReactive = true,
+  isFavorite = false,
+  volume = 85,
+  onVolumeChange,
+  onToggleFavorite,
   onToggleStandby,
   onSwitchToLyrics,
   onPlayPause,
@@ -39,6 +60,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
   onNext,
   onSeek,
 }) => {
+  const labelPathId = useId().replace(/:/g, '');
   const [angle, setAngle] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubDeltaMs, setScrubDeltaMs] = useState(0);
@@ -57,7 +79,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     accumulatedDeg: 0,
   });
 
-  // Smooth 60fps vinyl rotation when playing and not scrubbing
+  // Smooth vinyl rotation synchronized with real playback state
   useEffect(() => {
     if (!track.isPlaying || isScrubbing) return;
     let rafId: number;
@@ -66,8 +88,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     const spin = (now: number) => {
       const dt = Math.min(50, now - lastTime);
       lastTime = now;
-      // 33.3 RPM ≈ 200 deg/sec -> subtle classy 72 deg/sec visual spin
-      setAngle((prev) => (prev + (dt / 1000) * 72) % 360000);
+      setAngle((prev) => (prev + (dt / 1000) * 68) % 360000);
       rafId = requestAnimationFrame(spin);
     };
 
@@ -106,7 +127,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     if (delta > 180) delta -= 360;
     if (delta < -180) delta += 360;
 
-    if (Math.abs(delta) > 0.6) {
+    if (Math.abs(delta) > 0.8) {
       st.moved = true;
     }
 
@@ -114,7 +135,6 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     st.accumulatedDeg += delta;
     setAngle((prev) => prev + delta);
 
-    // 1 full rotation (360 deg) = 15 seconds scrub
     const deltaMs = Math.round((st.accumulatedDeg / 360) * 15000);
     setScrubDeltaMs(deltaMs);
   };
@@ -134,227 +154,361 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     setScrubDeltaMs(0);
   };
 
-  const beatScale = track.isPlaying ? 1 + audioFrame.bassIntensity * 0.045 : 1;
+  const reactiveEnergy =
+    isAudioReactive && track.isPlaying
+      ? Math.min(1, audioFrame.bassIntensity * 0.7 + audioFrame.rmsLevel * 0.3)
+      : track.isPlaying
+      ? 0.25
+      : 0.08;
+
   const coverSrc = track.coverUrl || FALLBACK_COVER;
+  const curvedLabelText = `${(track.artist || 'ARTIST').toUpperCase()}  •  ${(track.title || 'TRACK').toUpperCase()}  •  `;
 
   return (
     <div
       className={`relative w-full h-full overflow-hidden flex flex-col justify-between select-none ${
-        isStandby ? 'min-h-screen p-5 sm:p-8' : 'min-h-[420px] sm:min-h-[460px] rounded-3xl p-4 sm:p-7'
+        isStandby
+          ? 'min-h-[100dvh] px-4 py-4 sm:px-8 sm:py-6'
+          : 'min-h-[460px] sm:min-h-[500px] rounded-3xl px-4 py-4 sm:px-7 sm:py-6'
       }`}
       style={{
-        background: `radial-gradient(circle at 25% 20%, ${primaryColor}52 0%, transparent 55%), radial-gradient(circle at 80% 85%, ${secondaryColor}45 0%, transparent 58%), linear-gradient(145deg, color-mix(in srgb, ${primaryColor} 22%, #070810) 0%, #06070d 55%, color-mix(in srgb, ${secondaryColor} 18%, #070810) 100%)`,
+        paddingTop: isStandby ? 'max(16px, env(safe-area-inset-top))' : undefined,
+        paddingBottom: isStandby ? 'max(16px, env(safe-area-inset-bottom))' : undefined,
+        background: `
+          radial-gradient(circle at 24% 48%, rgba(234, 88, 12, ${0.22 + reactiveEnergy * 0.16}) 0%, transparent 48%),
+          radial-gradient(circle at 75% 22%, ${primaryColor}22 0%, transparent 45%),
+          linear-gradient(125deg, #241008 0%, #140905 46%, #0b0604 100%)
+        `,
       }}
     >
-      {/* Blurred Cover Art Atmosphere */}
-      <img
-        src={coverSrc}
-        alt=""
-        onError={(e) => {
-          (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+      {/* Subtle Warm Vignette */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: 'radial-gradient(ellipse at center, transparent 48%, rgba(0,0,0,0.58) 100%)',
         }}
-        className="absolute inset-0 w-full h-full object-cover opacity-20 blur-3xl scale-125 pointer-events-none"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/45 pointer-events-none" />
 
-      {/* Top Bar */}
+      {/* Top Header */}
       <div className="relative z-20 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.08] backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white/85">
-          <Disc3 className={`w-3.5 h-3.5 ${track.isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '4s' }} />
-          <span>{isStandby ? 'StandBy Vinyl' : 'Interactive Vinyl'}</span>
+        <div className="flex items-center gap-2 text-xs font-medium tracking-wide text-[#f4eadc]/85">
+          <span className="font-serif italic text-sm sm:text-base text-[#f6ede0]">Vinyl Player</span>
+          <span className="hidden sm:inline-block text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[#e7cfb4]/75">
+            {isAudioReactive ? 'Audio-Reactive' : 'Metadata Sync'}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
           {onSwitchToLyrics && (
             <button
+              type="button"
               onClick={onSwitchToLyrics}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white/85 transition-all"
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-medium text-[#f5eadc] transition-all"
             >
-              <Mic2 className="w-3.5 h-3.5" />
+              <Mic2 className="w-3.5 h-3.5 text-orange-400" />
               <span>Lyrics</span>
             </button>
           )}
           {onToggleStandby && (
             <button
+              type="button"
               onClick={onToggleStandby}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-xl border border-white/15 text-[11px] font-semibold text-white/85 transition-all"
-              title={isStandby ? 'Exit StandBy Fullscreen' : 'Enter StandBy Mode'}
+              className="min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-medium text-[#f5eadc] transition-all"
+              title={isStandby ? 'Exit Fullscreen' : 'Fullscreen Vinyl'}
             >
               {isStandby ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isStandby ? 'Exit StandBy' : 'StandBy'}</span>
+              <span className="hidden sm:inline">{isStandby ? 'Exit' : 'Expand'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Main Content: Responsive Portrait (column) & Landscape/Standby (row) */}
-      <div className="relative z-20 flex-1 flex flex-col landscape:flex-row md:flex-row items-center justify-center gap-6 sm:gap-10 py-4">
-        {/* Vinyl Platter + Tonearm */}
+      {/* Main Composition: Left Turntable + Album Sleeve, Right Editorial Controls */}
+      <div className="relative z-20 flex-1 flex flex-col lg:flex-row landscape:flex-row items-center justify-center gap-6 sm:gap-10 lg:gap-14 py-3 sm:py-4">
+        {/* LEFT: Album Sleeve + Cream Vinyl Platter + Mechanical Tonearm */}
         <div className="relative flex items-center justify-center shrink-0">
-          {/* Beat-reactive Outer Glow */}
+          {/* Warm Amber Ambient Halo */}
           <div
-            className="absolute inset-0 rounded-full blur-2xl opacity-55 transition-transform duration-150 pointer-events-none"
+            className="absolute -inset-6 rounded-full blur-2xl pointer-events-none transition-opacity duration-300"
             style={{
-              background: `radial-gradient(circle, ${primaryColor}, ${secondaryColor} 65%, transparent 75%)`,
-              transform: `scale(${beatScale * 1.08})`,
+              background: `radial-gradient(circle, rgba(249,115,22,${0.2 + reactiveEnergy * 0.22}), transparent 70%)`,
+              transform: `scale(${1 + reactiveEnergy * 0.06})`,
             }}
           />
 
-          {/* Interactive Vinyl Disc */}
+          {/* Turntable Stage Box (Sleeve peeking left + Vinyl overlapping right + Tonearm top-right) */}
           <div
-            ref={platterRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className={`relative rounded-full cursor-grab active:cursor-grabbing touch-none shadow-[0_24px_70px_rgba(0,0,0,0.85)] border border-white/15 flex items-center justify-center ${
-              isStandby
-                ? 'w-56 h-56 sm:w-72 sm:h-72 lg:w-80 lg:h-80'
-                : 'w-52 h-52 sm:w-64 sm:h-64'
-            }`}
+            className="relative flex items-center justify-center"
             style={{
-              transform: `rotate(${angle}deg)`,
-              background: `
-                radial-gradient(circle at center, rgba(255,255,255,0.08) 0%, transparent 45%),
-                repeating-radial-gradient(circle at center, #0d0e14 0px, #0d0e14 2px, #171923 3px, #0c0d12 4px)
-              `,
+              width: isStandby ? 'clamp(255px, 68vw, 390px)' : 'clamp(245px, 62vw, 340px)',
+              height: isStandby ? 'clamp(240px, 64vw, 360px)' : 'clamp(230px, 58vw, 315px)',
             }}
-            title="Tap to Play/Pause • Drag to Scratch/Seek"
           >
-            {/* Glossy Light Reflection */}
+            {/* Album Cover Sleeve peeking out on the left (matching reference) */}
             <div
-              className="absolute inset-0 rounded-full pointer-events-none opacity-35"
+              className="absolute left-0 top-1/2 -translate-y-1/2 rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.85)] border border-white/15 transition-all duration-500"
               style={{
-                background:
-                  'conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.22) 35deg, transparent 75deg, transparent 180deg, rgba(255,255,255,0.16) 215deg, transparent 255deg)',
+                width: '62%',
+                aspectRatio: '1 / 1',
               }}
-            />
-
-            {/* Center Album Art Label */}
-            <div className="relative w-[42%] h-[42%] rounded-full overflow-hidden border-2 border-white/25 shadow-inner pointer-events-none">
+            >
               <img
                 src={coverSrc}
-                alt={track.title}
+                alt={track.album}
                 onError={(e) => {
                   (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
                 }}
                 className="w-full h-full object-cover"
               />
-              {/* Center Spindle Hole */}
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-white/70 shadow" />
+              {/* Subtle sleeve edge lighting */}
+              <div className="absolute inset-0 bg-gradient-to-r from-white/10 via-transparent to-black/40 pointer-events-none" />
+            </div>
+
+            {/* Cream/Ivory Skeuomorphic Vinyl Record */}
+            <div
+              ref={platterRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              className="relative ml-[18%] rounded-full cursor-grab active:cursor-grabbing touch-none flex items-center justify-center shadow-[0_22px_55px_rgba(0,0,0,0.9),0_0_0_2px_rgba(255,255,255,0.08)]"
+              style={{
+                width: '76%',
+                aspectRatio: '1 / 1',
+                transform: `rotate(${angle}deg)`,
+                willChange: 'transform',
+                background: `
+                  radial-gradient(circle at center,
+                    #e6dfd3 0%,
+                    #ddd4c4 38%,
+                    #ece5d9 52%,
+                    #d6ccb9 68%,
+                    #e9e2d6 84%,
+                    #cfc4b0 97%,
+                    #1a1714 98.5%,
+                    #0d0b09 100%
+                  )
+                `,
+              }}
+              title="Tap to Play/Pause • Drag to Scratch/Seek"
+            >
+              {/* Realistic Concentric Vinyl Grooves */}
+              <div
+                className="absolute inset-[2.5%] rounded-full pointer-events-none opacity-65"
+                style={{
+                  background:
+                    'repeating-radial-gradient(circle at center, rgba(60,48,36,0.16) 0px, rgba(60,48,36,0.16) 1px, transparent 1.5px, transparent 4px)',
+                }}
+              />
+
+              {/* Specular Light Reflection */}
+              <div
+                className="absolute inset-0 rounded-full pointer-events-none opacity-45"
+                style={{
+                  background:
+                    'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.55) 28deg, transparent 62deg, transparent 180deg, rgba(255,255,255,0.35) 208deg, transparent 242deg)',
+                }}
+              />
+
+              {/* Center Dark Record Label with Curved Typography & Artwork */}
+              <div className="relative w-[42%] h-[42%] rounded-full bg-[#191614] border-2 border-[#cfc4b0]/70 shadow-[inset_0_2px_10px_rgba(0,0,0,0.85)] flex items-center justify-center overflow-hidden pointer-events-none">
+                {/* Subtle blurred artwork inside dark label */}
+                <img
+                  src={coverSrc}
+                  alt=""
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover opacity-25"
+                />
+                {/* Curved Circular Label Text */}
+                <svg viewBox="0 0 120 120" className="w-full h-full relative z-10">
+                  <defs>
+                    <path
+                      id={`label-circle-${labelPathId}`}
+                      d="M 60, 60 m -41, 0 a 41,41 0 1,1 82,0 a 41,41 0 1,1 -82,0"
+                    />
+                  </defs>
+                  <text
+                    fill="#f3eadc"
+                    fontSize="7.4"
+                    fontWeight="700"
+                    letterSpacing="1.8"
+                    fontFamily="ui-sans-serif, system-ui, sans-serif"
+                  >
+                    <textPath href={`#label-circle-${labelPathId}`} startOffset="0%">
+                      {curvedLabelText.slice(0, 44)}
+                    </textPath>
+                  </text>
+                </svg>
+
+                {/* Metallic Brushed Center Spindle */}
+                <div className="absolute w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-gradient-to-br from-slate-100 via-slate-300 to-slate-500 border border-black/40 shadow-md z-20" />
               </div>
             </div>
-          </div>
 
-          {/* Interactive Tonearm */}
-          <button
-            type="button"
-            onClick={onPlayPause}
-            aria-label={track.isPlaying ? 'Lift tonearm and pause' : 'Drop tonearm and play'}
-            className="absolute -top-2 -right-3 sm:-right-5 w-16 h-32 pointer-events-auto cursor-pointer group focus:outline-none"
-          >
-            {/* Pivot Base */}
-            <div className="absolute top-1 right-2 w-7 h-7 rounded-full bg-gradient-to-br from-slate-200 to-slate-500 border border-white/40 shadow-lg" />
-            {/* Arm */}
-            <div
-              className="absolute top-4 right-5 w-1.5 h-24 origin-top rounded-full bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 shadow-md transition-transform duration-500 ease-out"
-              style={{
-                transform: track.isPlaying ? 'rotate(24deg)' : 'rotate(-6deg)',
-              }}
+            {/* Detailed Mechanical Brass/Wood Tonearm (Top-Right) */}
+            <button
+              type="button"
+              onClick={onPlayPause}
+              aria-label={track.isPlaying ? 'Pause and lift tonearm' : 'Play and drop tonearm'}
+              className="absolute top-[4%] right-[2%] w-[18%] h-[62%] z-30 cursor-pointer focus:outline-none"
             >
-              {/* Headshell */}
+              {/* Pivot Counterweight Base */}
+              <div className="absolute top-0 right-1 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-[#2a2725] to-[#12100f] border border-white/15 shadow-[0_8px_20px_rgba(0,0,0,0.8)] flex items-center justify-center">
+                <div className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-gradient-to-br from-[#45403c] to-[#1c1a18] border border-white/10" />
+              </div>
+              {/* Rotating Tonearm Shaft */}
               <div
-                className="absolute -bottom-2 -left-1 w-3.5 h-5 rounded-sm border border-white/30 shadow"
-                style={{ background: primaryColor }}
-              />
-            </div>
-          </button>
+                className="absolute top-4 right-5 sm:right-6 origin-top transition-transform duration-700 ease-out"
+                style={{
+                  height: '82%',
+                  width: '6px',
+                  transform: track.isPlaying ? 'rotate(20deg)' : 'rotate(-4deg)',
+                }}
+              >
+                {/* Counterweight Top */}
+                <div className="absolute -top-5 -left-1.5 w-4 h-5 rounded-sm bg-gradient-to-b from-[#3c3835] to-[#1a1816] border border-white/15 shadow" />
+                {/* Brass/Wood Arm Tube */}
+                <div className="w-full h-full rounded-full bg-gradient-to-r from-[#f0d394] via-[#d2a858] to-[#9b7430] shadow-[2px_4px_12px_rgba(0,0,0,0.75)]" />
+                {/* Headshell & Cartridge */}
+                <div className="absolute -bottom-3 -left-1.5 w-4 h-6 rounded-sm bg-gradient-to-b from-[#2a2826] to-[#0f0e0d] border border-white/15 shadow-lg">
+                  <div className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1.5 rounded-full bg-[#e6c47a]" />
+                </div>
+              </div>
+            </button>
 
-          {/* Scrubbing HUD */}
-          {isScrubbing && scrubDeltaMs !== 0 && (
-            <div className="absolute -bottom-3 px-3 py-1 rounded-full bg-black/80 backdrop-blur-md border border-white/20 text-xs font-mono text-white shadow-xl">
-              {scrubDeltaMs > 0 ? '+' : ''}
-              {(scrubDeltaMs / 1000).toFixed(1)}s → {formatTime(Math.max(0, Math.min(track.durationMs, track.positionMs + scrubDeltaMs)))}
-            </div>
-          )}
+            {/* Live Scrubbing Indicator */}
+            {isScrubbing && scrubDeltaMs !== 0 && (
+              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-black/85 border border-orange-400/40 text-xs font-mono text-[#f7ede0] shadow-xl">
+                {scrubDeltaMs > 0 ? '+' : ''}
+                {(scrubDeltaMs / 1000).toFixed(1)}s •{' '}
+                {formatTime(Math.max(0, Math.min(track.durationMs, track.positionMs + scrubDeltaMs)))}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Track Info, Live Lyric Ticker & Controls */}
-        <div className="w-full max-w-sm flex flex-col items-center md:items-start landscape:items-start text-center md:text-left landscape:text-left space-y-4">
-          <div className="w-full">
-            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-white/50 mb-1">
-              {track.isPlaying ? 'Now Spinning' : 'Paused • Tap Vinyl to Spin'}
+        {/* RIGHT: Editorial Track Info, Progress & Glass Capsule Controls */}
+        <div className="w-full max-w-sm flex flex-col items-center lg:items-start landscape:items-start text-center lg:text-left landscape:text-left space-y-4">
+          <div className="w-full space-y-1">
+            <div className="flex items-center justify-center lg:justify-start landscape:justify-start gap-2 text-[10px] font-mono uppercase tracking-[0.22em] text-[#d5c3ae]/65">
+              <span>{track.isPlaying ? 'Now Playing' : 'Paused'}</span>
+              <span>•</span>
+              <span>{track.player}</span>
             </div>
-            <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
-              {track.title}
-            </h3>
-            <p className="text-sm text-white/70 truncate">{track.artist}</p>
+
+            <div className="flex items-center justify-center lg:justify-start landscape:justify-start gap-2.5">
+              <h2
+                className="text-2xl sm:text-3xl font-bold text-[#faf3e8] tracking-tight truncate"
+                style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif' }}
+              >
+                {track.title}
+              </h2>
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={onToggleFavorite}
+                  className={`min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-full flex items-center justify-center transition-all shrink-0 ${
+                    isFavorite ? 'text-orange-400' : 'text-[#d5c3ae]/50 hover:text-[#faf3e8]'
+                  }`}
+                  aria-label="Toggle Favorite"
+                >
+                  <Heart className={`w-4 h-4 ${isFavorite ? 'fill-orange-400' : ''}`} />
+                </button>
+              )}
+            </div>
+
+            <p className="text-sm italic text-[#d8c4ae]/80 truncate">
+              {track.artist}
+              {track.album ? ` — ${track.album}` : ''}
+            </p>
           </div>
 
-          {/* Subtle Current Lyric Line */}
+          {/* Subtle Lyric Line Preview */}
           {currentLine && currentLine.text && (
-            <div
-              className="w-full px-3.5 py-2 rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/10 text-xs sm:text-sm font-medium text-white/90 italic truncate"
-              style={{ borderColor: `${primaryColor}55` }}
-            >
+            <div className="w-full px-3.5 py-2 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs text-[#efe3d3]/85 italic truncate">
               {currentLine.text === '♪' ? '♪ Instrumental...' : `“${currentLine.text}”`}
             </div>
           )}
 
-          {/* Seek Bar */}
-          <div className="w-full space-y-1">
+          {/* Warm Orange Progress Slider */}
+          <div className="w-full space-y-1.5">
             <input
               type="range"
               min={0}
               max={Math.max(1000, track.durationMs)}
               value={Math.min(track.positionMs, track.durationMs)}
               onChange={(e) => onSeek(parseInt(e.target.value, 10))}
-              className="w-full h-1.5 rounded-lg cursor-pointer bg-white/15"
-              style={{ accentColor: primaryColor }}
+              className="w-full h-1.5 rounded-lg cursor-pointer bg-white/15 accent-orange-500"
+              aria-label="Track progress"
             />
-            <div className="flex justify-between text-[11px] font-mono text-white/50">
+            <div className="flex justify-between text-[11px] font-mono text-[#d5c3ae]/65">
               <span>{formatTime(track.positionMs)}</span>
               <span>{formatTime(track.durationMs)}</span>
             </div>
           </div>
 
-          {/* Transport Controls */}
-          <div className="flex items-center gap-4">
+          {/* Glass Pill Transport Capsule (44px+ touch targets) */}
+          <div className="inline-flex items-center justify-center gap-4 px-5 py-2 rounded-full bg-white/[0.06] backdrop-blur-xl border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_14px_36px_rgba(0,0,0,0.45)]">
             <button
+              type="button"
               onClick={onPrev}
-              className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.18] border border-white/20 flex items-center justify-center text-white transition-all active:scale-95"
-              title="Previous"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 flex items-center justify-center text-[#f7ede0] transition-all active:scale-95"
+              aria-label="Previous track"
             >
-              <SkipBack className="w-4 h-4 fill-white" />
+              <SkipBack className="w-4 h-4 fill-current" />
             </button>
             <button
+              type="button"
               onClick={onPlayPause}
-              className="w-13 h-13 rounded-full border border-white/30 flex items-center justify-center text-white shadow-xl transition-all hover:scale-105 active:scale-95"
-              style={{
-                background: `linear-gradient(135deg, ${primaryColor}, ${secondaryColor})`,
-              }}
-              title={track.isPlaying ? 'Pause' : 'Play'}
+              className="min-w-[48px] min-h-[48px] rounded-full bg-gradient-to-br from-orange-500/30 to-amber-700/30 hover:from-orange-500/45 hover:to-amber-600/45 border border-orange-300/30 flex items-center justify-center text-[#fff8ee] shadow-lg transition-all active:scale-95"
+              aria-label={track.isPlaying ? 'Pause' : 'Play'}
             >
               {track.isPlaying ? (
-                <Pause className="w-5 h-5 fill-white" />
+                <Pause className="w-5 h-5 fill-current" />
               ) : (
-                <Play className="w-5 h-5 fill-white ml-0.5" />
+                <Play className="w-5 h-5 fill-current ml-0.5" />
               )}
             </button>
             <button
+              type="button"
               onClick={onNext}
-              className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.18] border border-white/20 flex items-center justify-center text-white transition-all active:scale-95"
-              title="Next"
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-white/10 flex items-center justify-center text-[#f7ede0] transition-all active:scale-95"
+              aria-label="Next track"
             >
-              <SkipForward className="w-4 h-4 fill-white" />
+              <SkipForward className="w-4 h-4 fill-current" />
             </button>
           </div>
+
+          {/* Volume Control */}
+          {onVolumeChange && (
+            <div className="w-full flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onVolumeChange(volume === 0 ? 85 : 0)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#d5c3ae]/70 hover:text-white"
+                aria-label={volume === 0 ? 'Unmute' : 'Mute'}
+              >
+                {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={volume}
+                onChange={(e) => onVolumeChange(parseInt(e.target.value, 10))}
+                className="flex-1 h-1 bg-white/15 rounded-lg cursor-pointer accent-orange-500"
+                aria-label="Volume"
+              />
+              <span className="text-[10px] font-mono text-[#d5c3ae]/55 w-8 text-right">{volume}%</span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Bottom Gesture Hint */}
-      <div className="relative z-20 text-center text-[10px] font-mono text-white/40">
+      {/* Subtle Gesture Hint */}
+      <div className="relative z-20 text-center text-[10px] font-mono text-[#d5c3ae]/40">
         Tap vinyl or tonearm to play/pause • Drag platter to scratch & seek
       </div>
     </div>

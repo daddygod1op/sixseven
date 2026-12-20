@@ -30,13 +30,18 @@ export const QueueSidebar: React.FC<QueueSidebarProps> = ({
   ).slice(0, 5);
 
   return (
-    <div
-      className={`w-80 shrink-0 border-l flex flex-col h-full overflow-hidden transition-all backdrop-blur-2xl ${
-        isLightMode
-          ? 'bg-white/80 border-slate-200 text-slate-900'
-          : 'bg-[#0b0d14]/85 border-white/[0.07] text-white'
-      }`}
-    >
+    <>
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+      />
+      <div
+        className={`fixed inset-y-0 right-0 z-50 w-[85vw] max-w-80 lg:static lg:w-80 shrink-0 border-l flex flex-col h-full overflow-hidden transition-all backdrop-blur-2xl ${
+          isLightMode
+            ? 'bg-white/90 border-slate-200 text-slate-900'
+            : 'bg-[#0b0d14]/95 border-white/[0.07] text-white'
+        }`}
+      >
       <div className={`flex items-center justify-between px-5 py-4 border-b ${isLightMode ? 'border-slate-200' : 'border-white/[0.07]'}`}>
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
           <ListMusic className="w-4 h-4 text-indigo-400" />
@@ -112,5 +117,6 @@ export const QueueSidebar: React.FC<QueueSidebarProps> = ({
         </div>
       </div>
     </div>
+    </>
   );
 };

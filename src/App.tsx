@@ -17,6 +17,17 @@ import { db } from './services/db';
 import { audioEngine, DEFAULT_TRACK_AUDIO } from './services/audioEngine';
 import { SearchResultTrack, POPULAR_TRACKS, searchOnlineTrack, resolveTrackPlayback, FALLBACK_COVER } from './services/playerConnect';
 import { VinylPlayer } from './components/VinylPlayer';
+import {
+  SpotifyProfile,
+  disconnectSpotify,
+  fetchSpotifyPlayback,
+  fetchSpotifyProfile,
+  getStoredSpotifyProfile,
+  handleSpotifyCallbackIfPresent,
+  isSpotifyConnected,
+  sendSpotifyPlaybackCommand,
+  startSpotifyLogin,
+} from './services/spotifyAuth';
 import { AmbientLightingOverlay } from './components/AmbientLightingOverlay';
 import { LyricsRenderer } from './components/LyricsRenderer';
 import { AudioVisualizerSuite } from './components/AudioVisualizerSuite';
@@ -83,6 +94,12 @@ export function App() {
   const [stageViewMode, setStageViewMode] = useState<'lyrics' | 'vinyl'>('lyrics');
   const [isStandbyVinyl, setIsStandbyVinyl] = useState(false);
   const [themeToast, setThemeToast] = useState<string | null>(null);
+  const [spotifyConnected, setSpotifyConnected] = useState<boolean>(() => isSpotifyConnected());
+  const [spotifyProfile, setSpotifyProfile] = useState<SpotifyProfile | null>(() => getStoredSpotifyProfile());
+  const [spotifyStatusMessage, setSpotifyStatusMessage] = useState<string | null>(null);
+  const [spotifyDeviceName, setSpotifyDeviceName] = useState<string | null>(null);
+  const [isSpotifySynced, setIsSpotifySynced] = useState(false);
+  const lastSpotifyTrackRef = useRef<string>('');
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState(false);
   const [isDjModalOpen, setIsDjModalOpen] = useState(false);
   const [autoFadeEnabled, setAutoFadeEnabled] = useState(() => localStorage.getItem('aurasync_autofade_enabled') !== 'false');
@@ -473,10 +490,95 @@ export function App() {
     };
   }, []);
 
-  // Initial lyrics load on app startup (subsequent changes use syncLyricsForTrack directly so there are never competing fetchers)
+  // Initial lyrics load + Spotify OAuth PKCE callback handling
   useEffect(() => {
     syncLyricsForTrack(track.title, track.artist, track.album, track.durationMs);
+
+    handleSpotifyCallbackIfPresent().then((res) => {
+      if (res.handled) {
+        if (res.success) {
+          setSpotifyConnected(true);
+          setSpotifyProfile(res.profile || null);
+          setSpotifyStatusMessage(null);
+          setIsSpotifySynced(true);
+          setThemeToast('Spotify connected!');
+          setTimeout(() => setThemeToast(null), 2600);
+        } else {
+          setSpotifyConnected(false);
+          setSpotifyStatusMessage(res.error || 'Spotify login failed.');
+          setActiveTab('players');
+        }
+      } else if (isSpotifyConnected()) {
+        fetchSpotifyProfile().then((prof) => {
+          if (prof) setSpotifyProfile(prof);
+        });
+      }
+    });
   }, []);
+
+  // Poll official Spotify Web API when connected (Mode 1)
+  useEffect(() => {
+    if (!spotifyConnected) {
+      setIsSpotifySynced(false);
+      return;
+    }
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled || playbackSourceRef.current === 'internal') return;
+      const res = await fetchSpotifyPlayback();
+      if (cancelled) return;
+
+      if (res.status === 'ok' && res.playback) {
+        const pb = res.playback;
+        setSpotifyDeviceName(pb.deviceName || null);
+        setSpotifyStatusMessage(null);
+        setIsSpotifySynced(true);
+        audioEngine.pause();
+
+        const key = `${pb.title.toLowerCase()}::${pb.artist.toLowerCase()}`;
+        const isNew = lastSpotifyTrackRef.current !== key;
+        lastSpotifyTrackRef.current = key;
+
+        setTrack((prev) => ({
+          ...prev,
+          player: 'Spotify Web',
+          title: pb.title,
+          artist: pb.artist,
+          album: pb.album,
+          coverUrl: pb.coverUrl || prev.coverUrl || FALLBACK_COVER,
+          previewUrl: undefined,
+          durationMs: pb.durationMs,
+          positionMs: pb.progressMs,
+          isPlaying: pb.isPlaying,
+        }));
+
+        if (isNew) {
+          if (pb.coverUrl && lightingConfig.colorMode === 'auto') {
+            applyAlbumArtColors(pb.coverUrl);
+          }
+          syncLyricsForTrack(pb.title, pb.artist, pb.album, pb.durationMs);
+        }
+      } else if (res.status === 'idle') {
+        setSpotifyStatusMessage(res.message || null);
+        setSpotifyDeviceName(null);
+      } else if (res.status === 'unauthorized') {
+        setSpotifyConnected(false);
+        setSpotifyProfile(null);
+        setIsSpotifySynced(false);
+        setSpotifyStatusMessage(res.message || 'Spotify disconnected.');
+      } else if (res.status === 'restricted' || res.status === 'error') {
+        setSpotifyStatusMessage(res.message || null);
+      }
+    };
+
+    poll();
+    const id = window.setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [spotifyConnected]);
 
   // CORS-safe album art color extraction helper (routes remote URLs through local /api/image-proxy on Desktop)
   const applyAlbumArtColors = (coverUrl?: string) => {
@@ -1226,8 +1328,28 @@ export function App() {
         : lyrics.lines[currentLineIndex + 1] || null
       : null;
 
-  // Send playback commands: external player (Spotify) OR internal audioEngine — NEVER both at once
+  // Send playback commands: Spotify Web API, Desktop GSMTC, OR internal audioEngine — NEVER both at once
   const sendCommand = (cmd: string, data?: any) => {
+    if (isSpotifySynced) {
+      audioEngine.pause();
+      if (cmd === 'PlayPause') {
+        const nextPlaying = !track.isPlaying;
+        setTrack((t) => ({ ...t, isPlaying: nextPlaying }));
+        sendSpotifyPlaybackCommand(nextPlaying ? 'play' : 'pause').then((r) => {
+          if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+        });
+      } else if (cmd === 'NextTrack') {
+        sendSpotifyPlaybackCommand('next').then((r) => {
+          if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+        });
+      } else if (cmd === 'PrevTrack') {
+        sendSpotifyPlaybackCommand('previous').then((r) => {
+          if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+        });
+      }
+      return;
+    }
+
     if (isExternalSynced) {
       audioEngine.pause();
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -1945,6 +2067,24 @@ export function App() {
                           primaryColor={lightingConfig.primaryColor}
                           secondaryColor={lightingConfig.secondaryColor}
                           currentLine={currentLine}
+                          isAudioReactive={!isSpotifySynced && !isExternalSynced}
+                          isFavorite={favorites.some((f) => f.title.toLowerCase() === track.title.toLowerCase())}
+                          volume={volume}
+                          onVolumeChange={(val) => {
+                            setVolume(val);
+                            audioEngine.setVolume(val / 100);
+                            if (isSpotifySynced) sendSpotifyPlaybackCommand('volume', val);
+                          }}
+                          onToggleFavorite={() =>
+                            toggleFavoriteTrack({
+                              title: track.title,
+                              artist: track.artist,
+                              album: track.album,
+                              coverUrl: track.coverUrl || '',
+                              previewUrl: track.previewUrl,
+                              durationMs: track.durationMs,
+                            })
+                          }
                           onToggleStandby={() => setIsStandbyVinyl(true)}
                           onSwitchToLyrics={() => setStageViewMode('lyrics')}
                           onPlayPause={() => sendCommand('PlayPause')}
@@ -2558,6 +2698,25 @@ export function App() {
                 onSelectPlayer={(p) => setTrack((t) => ({ ...t, player: p }))}
                 onLoadTrack={loadCustomTrack}
                 onSendCommand={sendCommand}
+                spotifyConnected={spotifyConnected}
+                spotifyProfile={spotifyProfile}
+                spotifyStatusMessage={spotifyStatusMessage}
+                spotifyDeviceName={spotifyDeviceName}
+                onConnectSpotify={(clientId) => {
+                  playbackSourceRef.current = 'external';
+                  startSpotifyLogin(clientId).catch((err) => {
+                    setSpotifyStatusMessage(err?.message || 'Could not start Spotify login.');
+                  });
+                }}
+                onDisconnectSpotify={() => {
+                  disconnectSpotify();
+                  setSpotifyConnected(false);
+                  setSpotifyProfile(null);
+                  setIsSpotifySynced(false);
+                  setSpotifyDeviceName(null);
+                  setSpotifyStatusMessage('Disconnected from Spotify.');
+                }}
+                onUploadLocalAudio={() => localAudioInputRef.current?.click()}
               />
             </div>
           )}
@@ -3456,6 +3615,24 @@ export function App() {
             secondaryColor={lightingConfig.secondaryColor}
             currentLine={currentLine}
             isStandby
+            isAudioReactive={!isSpotifySynced && !isExternalSynced}
+            isFavorite={favorites.some((f) => f.title.toLowerCase() === track.title.toLowerCase())}
+            volume={volume}
+            onVolumeChange={(val) => {
+              setVolume(val);
+              audioEngine.setVolume(val / 100);
+              if (isSpotifySynced) sendSpotifyPlaybackCommand('volume', val);
+            }}
+            onToggleFavorite={() =>
+              toggleFavoriteTrack({
+                title: track.title,
+                artist: track.artist,
+                album: track.album,
+                coverUrl: track.coverUrl || '',
+                previewUrl: track.previewUrl,
+                durationMs: track.durationMs,
+              })
+            }
             onToggleStandby={() => setIsStandbyVinyl(false)}
             onSwitchToLyrics={() => {
               setIsStandbyVinyl(false);
