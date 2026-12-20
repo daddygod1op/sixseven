@@ -61,7 +61,8 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
   onSeek,
 }) => {
   const labelPathId = useId().replace(/:/g, '');
-  const [angle, setAngle] = useState(0);
+  const angleRef = useRef(0);
+  const [isSleeveFocused, setIsSleeveFocused] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubDeltaMs, setScrubDeltaMs] = useState(0);
   const platterRef = useRef<HTMLDivElement | null>(null);
@@ -79,7 +80,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     accumulatedDeg: 0,
   });
 
-  // Smooth vinyl rotation synchronized with real playback state
+  // Smooth 60fps vinyl rotation via direct DOM transform (0 React re-renders for mobile GPU smoothness)
   useEffect(() => {
     if (!track.isPlaying || isScrubbing) return;
     let rafId: number;
@@ -88,7 +89,10 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
     const spin = (now: number) => {
       const dt = Math.min(50, now - lastTime);
       lastTime = now;
-      setAngle((prev) => (prev + (dt / 1000) * 68) % 360000);
+      angleRef.current = (angleRef.current + (dt / 1000) * 68) % 360000;
+      if (platterRef.current) {
+        platterRef.current.style.transform = `rotate(${angleRef.current}deg)`;
+      }
       rafId = requestAnimationFrame(spin);
     };
 
@@ -133,7 +137,10 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
 
     st.lastAngle = currentAngle;
     st.accumulatedDeg += delta;
-    setAngle((prev) => prev + delta);
+    angleRef.current += delta;
+    if (platterRef.current) {
+      platterRef.current.style.transform = `rotate(${angleRef.current}deg)`;
+    }
 
     const deltaMs = Math.round((st.accumulatedDeg / 360) * 15000);
     setScrubDeltaMs(deltaMs);
@@ -149,7 +156,11 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
       const target = Math.max(0, Math.min(track.durationMs, st.startPosMs + scrubDeltaMs));
       onSeek(target);
     } else if (!st.moved) {
-      onPlayPause();
+      if (isSleeveFocused) {
+        setIsSleeveFocused(false);
+      } else {
+        onPlayPause();
+      }
     }
     setScrubDeltaMs(0);
   };
@@ -244,9 +255,14 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
               height: isStandby ? 'min(58vw, 52dvh, 350px)' : 'min(56vw, 45dvh, 305px)',
             }}
           >
-            {/* Album Cover Sleeve peeking out on the left (matching reference) */}
-            <div
-              className="absolute left-0 top-1/2 -translate-y-1/2 rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.85)] border border-white/15 transition-all duration-500"
+            {/* Album Cover Sleeve peeking out on the left — click to bring forward covering half the vinyl */}
+            <button
+              type="button"
+              onClick={() => setIsSleeveFocused((prev) => !prev)}
+              aria-label={isSleeveFocused ? 'Send album sleeve behind vinyl' : 'Bring album sleeve forward'}
+              className={`absolute left-0 top-1/2 -translate-y-1/2 rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.85)] border border-white/15 transition-all duration-500 ease-out cursor-pointer focus:outline-none ${
+                isSleeveFocused ? 'z-20 translate-x-[14%] scale-105' : 'z-10 translate-x-0 scale-100 hover:scale-[1.02]'
+              }`}
               style={{
                 width: '62%',
                 aspectRatio: '1 / 1',
@@ -262,7 +278,7 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
               />
               {/* Subtle sleeve edge lighting */}
               <div className="absolute inset-0 bg-gradient-to-r from-white/10 via-transparent to-black/40 pointer-events-none" />
-            </div>
+            </button>
 
             {/* Cream/Ivory Skeuomorphic Vinyl Record */}
             <div
@@ -271,11 +287,13 @@ export const VinylPlayer: React.FC<VinylPlayerProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              className="relative ml-[18%] rounded-full cursor-grab active:cursor-grabbing touch-none flex items-center justify-center shadow-[0_22px_55px_rgba(0,0,0,0.9),0_0_0_2px_rgba(255,255,255,0.08)]"
+              className={`relative ml-[18%] rounded-full cursor-grab active:cursor-grabbing touch-none flex items-center justify-center shadow-[0_22px_55px_rgba(0,0,0,0.9),0_0_0_2px_rgba(255,255,255,0.08)] transition-[z-index,filter] duration-300 ${
+                isSleeveFocused ? 'z-10 brightness-90' : 'z-20 brightness-100'
+              }`}
               style={{
                 width: '76%',
                 aspectRatio: '1 / 1',
-                transform: `rotate(${angle}deg)`,
+                transform: `rotate(${angleRef.current}deg)`,
                 willChange: 'transform',
                 background: `
                   radial-gradient(circle at center,

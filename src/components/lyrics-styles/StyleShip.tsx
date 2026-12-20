@@ -131,7 +131,7 @@ export const StyleShip: React.FC<StyleProps> = ({
 
   return (
     <div
-      className="relative flex flex-col items-center justify-center w-full h-full overflow-hidden select-none gap-6 py-6"
+      className="relative flex flex-col items-center justify-center w-full h-full overflow-hidden select-none gap-2.5 sm:gap-5 py-2 sm:py-6"
       style={{
         perspective: '1200px',
         maskImage:

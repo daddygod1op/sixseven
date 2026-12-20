@@ -354,15 +354,17 @@ export function App() {
       }
       theaterIdleTimerRef.current = window.setTimeout(() => {
         setShowTheaterControls(false);
-      }, 2000);
+      }, 2500);
     };
 
     wakeControls();
-    window.addEventListener('mousemove', wakeControls);
-    window.addEventListener('pointermove', wakeControls);
+    window.addEventListener('mousemove', wakeControls, { passive: true });
+    window.addEventListener('pointerdown', wakeControls, { passive: true });
+    window.addEventListener('touchstart', wakeControls, { passive: true });
     return () => {
       window.removeEventListener('mousemove', wakeControls);
-      window.removeEventListener('pointermove', wakeControls);
+      window.removeEventListener('pointerdown', wakeControls);
+      window.removeEventListener('touchstart', wakeControls);
       if (theaterIdleTimerRef.current !== null) {
         window.clearTimeout(theaterIdleTimerRef.current);
       }
@@ -560,13 +562,13 @@ export function App() {
         }
         syncLyricsForTrack(pb.title, pb.artist, pb.album, pb.durationMs);
       }
-      return 5000;
+      return 2000;
     }
 
     if (res.status === 'idle') {
       setSpotifyStatusMessage(res.message || 'No Active Spotify Playback');
       setSpotifyDeviceName(null);
-      return 6000;
+      return 3500;
     }
 
     if (res.status === 'rate_limited') {
@@ -1400,14 +1402,17 @@ export function App() {
         setTrack((t) => ({ ...t, isPlaying: nextPlaying }));
         sendSpotifyPlaybackCommand(nextPlaying ? 'play' : 'pause').then((r) => {
           if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+          else window.setTimeout(() => syncSpotifyPlaybackOnce(), 450);
         });
       } else if (cmd === 'NextTrack') {
         sendSpotifyPlaybackCommand('next').then((r) => {
           if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+          else window.setTimeout(() => syncSpotifyPlaybackOnce(), 450);
         });
       } else if (cmd === 'PrevTrack') {
         sendSpotifyPlaybackCommand('previous').then((r) => {
           if (!r.ok && r.error) setSpotifyStatusMessage(r.error);
+          else window.setTimeout(() => syncSpotifyPlaybackOnce(), 450);
         });
       }
       return;
@@ -1755,7 +1760,14 @@ export function App() {
 
           {/* Theater Mode */}
           <button
-            onClick={() => setIsTheaterMode(true)}
+            onClick={() => {
+              setIsTheaterMode(true);
+              try {
+                if (window.innerWidth < 768) {
+                  (screen.orientation as any)?.lock?.('landscape').catch(() => {});
+                }
+              } catch {}
+            }}
             className="px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-full text-[11px] font-medium text-white/70 hover:text-white transition-all flex items-center gap-1"
             title="Open Fullscreen Theater Experience"
           >
@@ -3148,55 +3160,58 @@ export function App() {
         />
       </div>
 
-      {/* Fullscreen Theater Mode Overlay */}
+      {/* Fullscreen Theater Mode Overlay (No outer transform/animate-fadeIn so iOS rotation never clips half-screen!) */}
       {isTheaterMode && (
         <div
-          className="fixed inset-0 z-50 h-[100dvh] w-full flex flex-col justify-between px-3 sm:px-8 lg:px-12 py-3 sm:py-8 overflow-hidden animate-fadeIn select-none"
+          className="fixed inset-0 z-50 h-[100dvh] w-full flex flex-col justify-between px-3 sm:px-8 lg:px-12 py-3 sm:py-6 overflow-hidden select-none"
           style={{
-            paddingTop: 'max(12px, env(safe-area-inset-top))',
-            paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
-            background: `linear-gradient(135deg, #070a14 0%, #0d1224 50%, #090c17 100%)`,
+            paddingTop: 'max(10px, env(safe-area-inset-top))',
+            paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+            background: `radial-gradient(circle at 22% 28%, ${lightingConfig.primaryColor}33 0%, transparent 55%), radial-gradient(circle at 78% 75%, ${lightingConfig.secondaryColor}2b 0%, transparent 58%), linear-gradient(135deg, #070a14 0%, #0d1224 50%, #090c17 100%)`,
           }}
         >
-          {/* Always-accessible Exit Theater button (works on mobile touch & desktop without Esc) */}
+          {/* Auto-hiding Exit Theater button (fades away with Play/Pause until screen is touched) */}
           <button
             type="button"
             onClick={() => {
               setIsTheaterMode(false);
               setTheaterFocus('split');
+              if (document.fullscreenElement) {
+                document.exitFullscreen?.().catch(() => {});
+              }
+              try {
+                (screen.orientation as any)?.unlock?.();
+              } catch {}
             }}
-            className="absolute top-3 right-3 sm:top-6 sm:right-6 z-50 min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.2] backdrop-blur-xl border border-white/20 text-xs font-semibold text-white/90 flex items-center gap-1.5 transition-all"
+            className={`absolute top-3 right-3 sm:top-6 sm:right-6 z-50 min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.1] hover:bg-white/[0.2] backdrop-blur-xl border border-white/20 text-xs font-semibold text-white/90 flex items-center gap-1.5 transition-all duration-300 ${
+              showTheaterControls
+                ? 'opacity-100 translate-y-0 pointer-events-auto'
+                : 'opacity-0 -translate-y-2 pointer-events-none'
+            }`}
             title="Exit Theater Mode"
           >
             <span>✕</span>
             <span>Exit</span>
           </button>
-          {/* Dynamic Blurred Album-Art Mesh Gradient Backdrop (Deep & Rich) */}
+
+          {/* Lightweight Album-Art Backdrop (GPU-friendly on iPhone) */}
           <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
             {track.coverUrl && (
               <img
                 src={track.coverUrl}
                 alt=""
-                className={`w-full h-full object-cover transition-all duration-1000 ${
+                className={`w-full h-full object-cover transition-opacity duration-700 ${
                   theaterFocus === 'lyrics'
-                    ? 'scale-125 blur-[42px] saturate-150 opacity-45'
-                    : 'scale-150 blur-[120px] saturate-150 opacity-25'
+                    ? 'scale-110 blur-2xl md:blur-[42px] opacity-40'
+                    : 'scale-110 blur-2xl md:blur-[80px] opacity-25'
                 }`}
               />
             )}
             <div
-              className="absolute -top-1/4 -left-1/4 w-3/4 h-3/4 rounded-full blur-[130px] opacity-25 transition-colors duration-1000"
-              style={{ background: lightingConfig.primaryColor }}
-            />
-            <div
-              className="absolute -bottom-1/4 -right-1/4 w-3/4 h-3/4 rounded-full blur-[130px] opacity-20 transition-colors duration-1000"
-              style={{ background: lightingConfig.secondaryColor }}
-            />
-            <div
               className={`absolute inset-0 transition-all duration-700 ${
                 theaterFocus === 'lyrics'
                   ? 'bg-gradient-to-br from-black/45 via-black/55 to-black/75'
-                  : 'bg-gradient-to-br from-black/55 via-black/65 to-black/85'
+                  : 'bg-gradient-to-br from-black/50 via-black/60 to-black/80'
               }`}
             />
           </div>
@@ -3283,8 +3298,8 @@ export function App() {
                       theaterFocus === 'cover' && isVideoMode
                         ? 'w-full h-[100dvh] rounded-none border-0'
                         : theaterFocus === 'cover'
-                        ? 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-64 sm:w-[380px] lg:w-[440px]'
-                        : 'relative aspect-square rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15 w-full max-w-[148px] sm:max-w-[260px] lg:max-w-[360px]'
+                        ? 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-[min(70vw,56dvh,420px)]'
+                        : 'relative aspect-square rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15 w-[min(36vw,44dvh,340px)]'
                     }`}
                   >
                     <img
@@ -3368,7 +3383,12 @@ export function App() {
                   config={{
                     ...lyricsConfig,
                     wordBlur: activeUpdate === 'v1' ? 0 : lyricsConfig.wordBlur ?? 0.9,
-                    fontSize: theaterFocus === 'lyrics' ? Math.round(lyricsConfig.fontSize * 1.18) : Math.round(lyricsConfig.fontSize * 1.08),
+                    fontSize:
+                      typeof window !== 'undefined' && (window.innerWidth < 768 || window.innerHeight < 540)
+                        ? Math.min(24, lyricsConfig.fontSize)
+                        : theaterFocus === 'lyrics'
+                        ? Math.round(lyricsConfig.fontSize * 1.18)
+                        : Math.round(lyricsConfig.fontSize * 1.08),
                   }}
                 />
               </div>
