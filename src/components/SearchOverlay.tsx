@@ -15,6 +15,8 @@ interface SearchOverlayProps {
   onSelectTrack: (track: SearchResultTrack) => void;
   onAddToQueue: (track: SearchResultTrack) => void;
   isLightMode?: boolean;
+  initialQuery?: string;
+  onQueryChange?: (q: string) => void;
 }
 
 export const SearchOverlay: React.FC<SearchOverlayProps> = ({
@@ -23,8 +25,10 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
   onSelectTrack,
   onAddToQueue,
   isLightMode = false,
+  initialQuery = '',
+  onQueryChange,
 }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResultTrack[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'song' | 'remix' | 'live' | 'cover'>('all');
@@ -35,10 +39,13 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      if (initialQuery && initialQuery !== query) {
+        setQuery(initialQuery);
+      }
       setHistory(getSearchHistory());
       setTimeout(() => inputRef.current?.focus(), 40);
     }
-  }, [isOpen]);
+  }, [isOpen, initialQuery]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -108,13 +115,19 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search Spotify, YouTube Music, remixes, covers, regional..."
+            onChange={(e) => {
+              setQuery(e.target.value);
+              onQueryChange?.(e.target.value);
+            }}
+            placeholder="Search songs, artists, remixes, covers..."
             className="flex-1 bg-transparent text-sm focus:outline-none placeholder:opacity-45"
           />
           {query && (
             <button
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                onQueryChange?.('');
+              }}
               className="p-1 rounded-full hover:bg-white/10 opacity-60 hover:opacity-100"
             >
               <X className="w-4 h-4" />

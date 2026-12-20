@@ -22,6 +22,7 @@ class AudioEngine {
 
   private frameListeners: ((frame: AudioFrame) => void)[] = [];
   private errorListeners: (() => void)[] = [];
+  private endedListeners: (() => void)[] = [];
   private animId: number | null = null;
   private bpm: number = 124;
   private volume: number = 0.85;
@@ -120,10 +121,14 @@ class AudioEngine {
 
     this.audioElement.addEventListener('ended', () => {
       if (this.audioElement && this.isPlayingState && !this.useSynthFallback) {
-        this.audioElement.currentTime = 0;
-        this.audioElement.play().catch(() => {
-          this.startSynthEngine();
-        });
+        if (this.endedListeners.length > 0) {
+          this.endedListeners.forEach((cb) => cb());
+        } else {
+          this.audioElement.currentTime = 0;
+          this.audioElement.play().catch(() => {
+            this.startSynthEngine();
+          });
+        }
       }
     });
 
@@ -143,14 +148,24 @@ class AudioEngine {
     };
   }
 
-  private canPlayUrl(url: string): boolean {
-    if (!url || url.startsWith('synth://')) return false;
+  public onPlaybackEnded(cb: () => void): () => void {
+    this.endedListeners.push(cb);
+    return () => {
+      this.endedListeners = this.endedListeners.filter((fn) => fn !== cb);
+    };
+  }
+
+  public canPlayUrl(url: string): boolean {
+    if (!url) return false;
+    if (url.startsWith('synth://')) return true;
     if (!this.audioElement) return false;
 
     const lower = url.toLowerCase();
     // Standard Electron (without proprietary_codecs) cannot decode .m4a / .m4p / .aac
     if (lower.includes('.m4a') || lower.includes('.m4p') || lower.includes('.aac')) {
-      const canPlayM4a = this.audioElement.canPlayType('audio/mp4; codecs="mp4a.40.2"');
+      const canPlayM4a =
+        this.audioElement.canPlayType('audio/mp4; codecs="mp4a.40.2"') ||
+        this.audioElement.canPlayType('audio/aac');
       if (!canPlayM4a) {
         return false;
       }
@@ -228,6 +243,12 @@ class AudioEngine {
     this.playbackStartPerf = performance.now();
 
     const targetUrl = url || DEFAULT_TRACK_AUDIO;
+
+    if (targetUrl.startsWith('synth://')) {
+      this.stopHtmlAudio();
+      this.startSynthEngine();
+      return;
+    }
 
     if (!this.canPlayUrl(targetUrl)) {
       this.stopHtmlAudio();

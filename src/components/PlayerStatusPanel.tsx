@@ -26,7 +26,9 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResultTrack[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [desktopNotice, setDesktopNotice] = useState<string | null>(null);
 
+  const isDesktopApp = Boolean(typeof window !== 'undefined' && (window as any).electronAPI);
   const isPlayerRunning = Boolean(track.player && track.player !== 'None');
   const canAccessPlayer = isPlayerRunning;
   const currentSong = track.title || 'No active song';
@@ -35,32 +37,32 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
 
   const SUPPORTED_PLAYERS = [
     {
+      id: 'Web Player',
+      name: 'AuraSync Web Audio',
+      icon: '🌐',
+      desc: 'Built-in Synth, Catalog & Local File Playback',
+      desktopOnly: false,
+    },
+    {
       id: 'Spotify',
       name: 'Spotify Desktop',
       icon: '🟢',
-      desc: 'Win32 Process & Active Track Sync',
-      badge: track.player === 'Spotify' ? 'ACTIVE' : 'READY',
+      desc: isDesktopApp ? 'Win32 Process & Active Track Sync' : 'Requires AuraSync Desktop App (Windows)',
+      desktopOnly: !isDesktopApp,
     },
     {
       id: 'Amazon Music',
       name: 'Amazon Music',
       icon: '🔵',
-      desc: 'Amazon Music Desktop & Web Stream',
-      badge: track.player === 'Amazon Music' ? 'ACTIVE' : 'READY',
-    },
-    {
-      id: 'Apple Music',
-      name: 'Apple Music',
-      icon: '🔴',
-      desc: 'Apple Music Windows & macOS Bridge',
-      badge: track.player === 'Apple Music' ? 'ACTIVE' : 'READY',
+      desc: isDesktopApp ? 'Amazon Music Desktop & Web Stream' : 'Requires AuraSync Desktop App (Windows)',
+      desktopOnly: !isDesktopApp,
     },
     {
       id: 'System Media',
       name: 'Windows GSMTC',
       icon: '🪟',
-      desc: 'Browser / YouTube / Tidal / Local Audio',
-      badge: track.player === 'System Media' ? 'ACTIVE' : 'READY',
+      desc: isDesktopApp ? 'Browser / YouTube / Tidal / Local Audio' : 'Requires AuraSync Desktop App (Windows)',
+      desktopOnly: !isDesktopApp,
     },
   ];
 
@@ -96,30 +98,53 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = ({
       {/* Supported Music Players Grid */}
       <div className="space-y-2">
         <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          Connected Music Platforms
+          {isDesktopApp ? 'Connected Music Platforms' : 'Playback Sources (Web Mode)'}
         </label>
+        {!isDesktopApp && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200/90">
+            <strong>Web Mode:</strong> Browsers sandbox background audio and cannot read Spotify Desktop, Amazon Music, Apple Music, or Windows GSMTC. Use <strong>AuraSync Web Audio</strong> below, search the catalog, or upload a local audio file.
+          </div>
+        )}
+        {desktopNotice && (
+          <div className="p-3 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-xs text-indigo-200 flex items-center justify-between gap-2">
+            <span>{desktopNotice}</span>
+            <button onClick={() => setDesktopNotice(null)} className="text-white/60 hover:text-white">✕</button>
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {SUPPORTED_PLAYERS.map((p) => {
-            const isActive = track.player?.toLowerCase().includes(p.id.toLowerCase());
+            const isActive = !p.desktopOnly && (track.player?.toLowerCase().includes(p.id.toLowerCase()) || (!isDesktopApp && p.id === 'Web Player'));
 
             return (
               <div
                 key={p.id}
-                onClick={() => onSelectPlayer && onSelectPlayer(p.id)}
-                className={`p-4 rounded-xl border transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-slate-800 border-indigo-500 shadow-lg shadow-indigo-500/20 ring-1 ring-indigo-500'
-                    : 'bg-slate-950/70 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900'
+                onClick={() => {
+                  if (p.desktopOnly) {
+                    setDesktopNotice(`${p.name} background detection requires the AuraSync Windows Desktop app (browsers cannot access system media bridges).`);
+                    return;
+                  }
+                  onSelectPlayer && onSelectPlayer(p.id);
+                }}
+                className={`p-4 rounded-xl border transition-all ${
+                  p.desktopOnly
+                    ? 'bg-slate-950/40 border-slate-800/50 opacity-65 cursor-not-allowed'
+                    : isActive
+                    ? 'bg-slate-800 border-indigo-500 shadow-lg shadow-indigo-500/20 ring-1 ring-indigo-500 cursor-pointer'
+                    : 'bg-slate-950/70 border-slate-800/80 hover:border-slate-700 hover:bg-slate-900 cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xl">{p.icon}</span>
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      isActive ? 'text-emerald-400 bg-emerald-500/20' : 'text-slate-500 bg-slate-900'
+                      p.desktopOnly
+                        ? 'text-slate-400 bg-slate-800/80'
+                        : isActive
+                        ? 'text-emerald-400 bg-emerald-500/20'
+                        : 'text-slate-500 bg-slate-900'
                     }`}
                   >
-                    {isActive ? '● CONNECTED' : '○ READY'}
+                    {p.desktopOnly ? 'DESKTOP ONLY' : isActive ? '● ACTIVE' : '○ READY'}
                   </span>
                 </div>
                 <div className="font-bold text-sm text-white">{p.name}</div>

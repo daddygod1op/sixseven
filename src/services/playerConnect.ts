@@ -27,13 +27,16 @@ export const TRENDING_SEARCHES = [
   'As It Was',
 ];
 
+export const FALLBACK_COVER =
+  'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80';
+
 export const POPULAR_TRACKS: SearchResultTrack[] = [
   {
     title: 'Midnight City Lights',
     artist: 'AuraSync Ensemble',
     album: 'Neon Horizon',
-    coverUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80',
-    previewUrl: '',
+    coverUrl: FALLBACK_COVER,
+    previewUrl: DEFAULT_TRACK_AUDIO,
     durationMs: 184000,
     source: 'AuraSync Studio',
     kind: 'song',
@@ -42,9 +45,9 @@ export const POPULAR_TRACKS: SearchResultTrack[] = [
     title: 'Blinding Lights',
     artist: 'The Weeknd',
     album: 'After Hours',
-    coverUrl: 'https://audius-creator-1.theblueprint.xyz/content/01K2M4THEWN6EA8FQ95TQ3GFCE/480x480.jpg',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-fd00-66cfff32f679/20UMGIM11048.rgb.jpg/600x600bb.jpg',
     previewUrl: '',
-    durationMs: 155000,
+    durationMs: 200040,
     source: 'Global Catalog',
     kind: 'song',
   },
@@ -52,9 +55,9 @@ export const POPULAR_TRACKS: SearchResultTrack[] = [
     title: 'Levitating',
     artist: 'Dua Lipa',
     album: 'Future Nostalgia',
-    coverUrl: 'https://audius-creator-8.theblueprint.xyz/content/QmUjrtTCmCaEfSRKeT7sgUUvHXLrjMwf4FqxaDrUoxD4wj/480x480.jpg',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/9a/d1/3d/9ad13d87-12a6-184a-e112-8b93a756f5d5/190295287993.jpg/600x600bb.jpg',
     previewUrl: '',
-    durationMs: 97000,
+    durationMs: 203064,
     source: 'Global Catalog',
     kind: 'song',
   },
@@ -62,9 +65,9 @@ export const POPULAR_TRACKS: SearchResultTrack[] = [
     title: 'Starboy',
     artist: 'The Weeknd',
     album: 'Starboy',
-    coverUrl: 'https://audius-discovery-1.altego.net/content/baeaaaiqsebzcp43xwbyx6vwdqxptvz34mreczlts2dklbm2dmgc5j5prdn36e/480x480.jpg',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/85/d1/c0/85d1c0c5-1f90-23e8-848b-889c802b8e04/16UMGIM67863.rgb.jpg/600x600bb.jpg',
     previewUrl: '',
-    durationMs: 195000,
+    durationMs: 230453,
     source: 'Global Catalog',
     kind: 'song',
   },
@@ -72,9 +75,9 @@ export const POPULAR_TRACKS: SearchResultTrack[] = [
     title: 'Flowers',
     artist: 'Miley Cyrus',
     album: 'Endless Summer Vacation',
-    coverUrl: 'https://v.monophonic.digital/content/QmSuryJPx4178TsY8NkmH13fACHKBUz6Y7wA3FgC9mrMrX/480x480.jpg',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/6b/36/f4/6b36f41b-47ea-f570-c124-95b7183c8b28/196589844804.jpg/600x600bb.jpg',
     previewUrl: '',
-    durationMs: 168000,
+    durationMs: 200600,
     source: 'Global Catalog',
     kind: 'song',
   },
@@ -82,9 +85,9 @@ export const POPULAR_TRACKS: SearchResultTrack[] = [
     title: 'As It Was',
     artist: 'Harry Styles',
     album: "Harry's House",
-    coverUrl: 'https://audius-content-8.figment.io/content/01HSJ6A4715BKK6NWFGXH6KY7F/480x480.jpg',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/44/54/1e/44541e00-49f1-8242-3459-b6d415a0f085/196589056399.jpg/600x600bb.jpg',
     previewUrl: '',
-    durationMs: 165000,
+    durationMs: 167303,
     source: 'Global Catalog',
     kind: 'song',
   },
@@ -160,6 +163,66 @@ function getApiBase(): string {
   return 'http://localhost:4893';
 }
 
+function hasLocalBackend(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean((window as any).electronAPI) || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+}
+
+function classifyTrackKind(title: string): SearchResultTrack['kind'] {
+  const lower = title.toLowerCase();
+  if (/\b(remix|rework|flip|edit)\b/.test(lower)) return 'remix';
+  if (/\b(live|acoustic|session)\b/.test(lower)) return 'live';
+  if (/\b(cover|tribute)\b/.test(lower)) return 'cover';
+  if (/\b(instrumental|karaoke)\b/.test(lower)) return 'instrumental';
+  return 'song';
+}
+
+export async function searchItunesCatalog(query: string, limit = 10): Promise<SearchResultTrack[]> {
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${limit}`
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    if (!Array.isArray(json?.results)) return [];
+    return json.results.map((item: any) => ({
+      title: item.trackName || query,
+      artist: item.artistName || 'Unknown Artist',
+      album: item.collectionName || 'Single',
+      coverUrl: item.artworkUrl100
+        ? String(item.artworkUrl100).replace('100x100bb', '600x600bb')
+        : FALLBACK_COVER,
+      previewUrl: item.previewUrl || '',
+      durationMs: item.trackTimeMillis || 180000,
+      source: 'Apple / Global Catalog',
+      kind: classifyTrackKind(item.trackName || ''),
+    }));
+  } catch (e) {
+    console.warn('[PlayerConnect] iTunes search failed:', e);
+    return [];
+  }
+}
+
+export async function resolveTrackPlayback(track: SearchResultTrack): Promise<SearchResultTrack> {
+  if (track.previewUrl) return track;
+  if (track.title.toLowerCase() === 'midnight city lights') {
+    return { ...track, previewUrl: DEFAULT_TRACK_AUDIO };
+  }
+  const hits = await searchItunesCatalog(`${track.title} ${track.artist}`, 5);
+  const match =
+    hits.find((h) => h.previewUrl && h.title.toLowerCase().includes(track.title.toLowerCase())) ||
+    hits.find((h) => Boolean(h.previewUrl));
+  if (match) {
+    return {
+      ...track,
+      previewUrl: match.previewUrl,
+      coverUrl: track.coverUrl || match.coverUrl,
+      durationMs: track.durationMs || match.durationMs,
+    };
+  }
+  return track;
+}
+
 export async function searchOnlineTrack(query: string): Promise<SearchResultTrack[]> {
   const q = query.trim();
   if (!q) return POPULAR_TRACKS;
@@ -177,34 +240,42 @@ export async function searchOnlineTrack(query: string): Promise<SearchResultTrac
 
   const results: SearchResultTrack[] = [];
 
-  // 1. Unified Backend Search (YouTube Music + Global iTunes/Spotify Catalog)
-  try {
-    const res = await fetch(`${getApiBase()}/api/unified-search?q=${encodeURIComponent(q)}`);
-    if (res.ok) {
-      const unified = await res.json();
-      if (Array.isArray(unified) && unified.length > 0) {
-        results.push(...unified);
-      }
-    }
-  } catch (e) {
-    console.warn('[PlayerConnect] Unified search fallback:', e);
-  }
-
-  // 2. Electron IPC Global iTunes fallback
-  if (results.length === 0) {
+  // 1. Unified Backend Search (only when running in Electron / local backend)
+  if (hasLocalBackend()) {
     try {
-      if (typeof window !== 'undefined' && (window as any).electronAPI?.searchSongs) {
-        const globalHits = await (window as any).electronAPI.searchSongs(q);
-        if (Array.isArray(globalHits) && globalHits.length > 0) {
-          results.push(...globalHits);
+      const res = await fetch(`${getApiBase()}/api/unified-search?q=${encodeURIComponent(q)}`);
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+        const unified = await res.json();
+        if (Array.isArray(unified) && unified.length > 0) {
+          results.push(...unified);
         }
       }
     } catch (e) {
-      console.warn('[PlayerConnect] Global IPC search failed:', e);
+      console.warn('[PlayerConnect] Unified search fallback:', e);
+    }
+
+    // 2. Electron IPC Global iTunes fallback
+    if (results.length === 0) {
+      try {
+        if (typeof window !== 'undefined' && (window as any).electronAPI?.searchSongs) {
+          const globalHits = await (window as any).electronAPI.searchSongs(q);
+          if (Array.isArray(globalHits) && globalHits.length > 0) {
+            results.push(...globalHits);
+          }
+        }
+      } catch (e) {
+        console.warn('[PlayerConnect] Global IPC search failed:', e);
+      }
     }
   }
 
-  // 3. Audius MP3 catalog fallback / supplement
+  // 3. Official Global Catalog (CORS-enabled iTunes Search API) — returns real studio tracks & artwork
+  if (results.length < 4) {
+    const itunesHits = await searchItunesCatalog(q, 10);
+    results.push(...itunesHits);
+  }
+
+  // 4. Audius MP3 catalog fallback / supplement (only if needed)
   if (results.length < 4) {
     try {
       const res = await fetch(`${AUDIUS_API}/tracks/search?query=${encodeURIComponent(q)}&limit=6`);
@@ -219,11 +290,11 @@ export async function searchOnlineTrack(query: string): Promise<SearchResultTrac
               coverUrl:
                 t.artwork?.['480x480'] ||
                 t.artwork?.['150x150'] ||
-                'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80',
+                FALLBACK_COVER,
               previewUrl: `${AUDIUS_API}/tracks/${t.id}/stream`,
               durationMs: (t.duration || 180) * 1000,
               source: 'Audius',
-              kind: 'song' as const,
+              kind: classifyTrackKind(t.title || ''),
             }))
           );
         }

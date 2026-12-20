@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, SkipBack, SkipForward, ListMusic, Sun, Moon, Heart } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, ListMusic, Sun, Moon, Heart, Disc3, Upload } from 'lucide-react';
 import {
   AudioFrame,
   LightingConfig,
@@ -15,7 +15,8 @@ import { analyzeMood, applyMoodToLighting } from './services/moodEngine';
 import { PRESET_THEMES } from './services/themes';
 import { db } from './services/db';
 import { audioEngine, DEFAULT_TRACK_AUDIO } from './services/audioEngine';
-import { SearchResultTrack, POPULAR_TRACKS, searchOnlineTrack } from './services/playerConnect';
+import { SearchResultTrack, POPULAR_TRACKS, searchOnlineTrack, resolveTrackPlayback, FALLBACK_COVER } from './services/playerConnect';
+import { VinylPlayer } from './components/VinylPlayer';
 import { AmbientLightingOverlay } from './components/AmbientLightingOverlay';
 import { LyricsRenderer } from './components/LyricsRenderer';
 import { AudioVisualizerSuite } from './components/AudioVisualizerSuite';
@@ -77,6 +78,11 @@ export function App() {
       return [];
     }
   });
+  const isDesktopApp = Boolean(typeof window !== 'undefined' && window.electronAPI);
+  const localAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const [stageViewMode, setStageViewMode] = useState<'lyrics' | 'vinyl'>('lyrics');
+  const [isStandbyVinyl, setIsStandbyVinyl] = useState(false);
+  const [themeToast, setThemeToast] = useState<string | null>(null);
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState(false);
   const [isDjModalOpen, setIsDjModalOpen] = useState(false);
   const [autoFadeEnabled, setAutoFadeEnabled] = useState(() => localStorage.getItem('aurasync_autofade_enabled') !== 'false');
@@ -161,14 +167,15 @@ export function App() {
 
   // Now Playing Track State
   const [track, setTrack] = useState<TrackInfo>({
-    player: 'Spotify',
+    player: isDesktopApp ? 'Spotify' : 'Web Player',
     title: 'Midnight City Lights',
     artist: 'AuraSync Ensemble',
     album: 'Neon Horizon',
-    coverUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=500&auto=format&fit=crop&q=80',
+    coverUrl: FALLBACK_COVER,
+    previewUrl: DEFAULT_TRACK_AUDIO,
     durationMs: 184000,
-    positionMs: 4000,
-    isPlaying: true,
+    positionMs: 0,
+    isPlaying: false,
   });
 
   // Real-time Audio Frame
@@ -559,9 +566,26 @@ export function App() {
       setAudioFrame(frame);
     });
     const unsubErr = audioEngine.onPlaybackError(() => {
-      // Clear broken previewUrl so YouTubeVideoPlayer plays the real song cleanly
-      setTrack((t) => (t.previewUrl ? { ...t, previewUrl: '', isPlaying: true } : t));
+      // Clear broken previewUrl so YouTubeVideoPlayer plays the real song cleanly (Desktop only)
+      if (isDesktopApp) {
+        setTrack((t) => (t.previewUrl ? { ...t, previewUrl: '', isPlaying: true } : t));
+      } else {
+        setTrack((t) => ({ ...t, isPlaying: false }));
+      }
     });
+    const unsubEnded = audioEngine.onPlaybackEnded(() => {
+      sendCommand('NextTrack');
+    });
+
+    // Auto-show StandBy Vinyl Player when a mobile device rotates to landscape
+    const landscapeQuery = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
+    const handleOrientation = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (e.matches) {
+        setIsStandbyVinyl(true);
+      }
+    };
+    handleOrientation(landscapeQuery);
+    landscapeQuery.addEventListener?.('change', handleOrientation);
 
     const unlock = () => {
       audioEngine.unlockAudio();
@@ -572,13 +596,14 @@ export function App() {
     return () => {
       unsub();
       unsubErr();
+      unsubEnded();
+      landscapeQuery.removeEventListener?.('change', handleOrientation);
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
   }, []);
 
-  const isPlayableDirectAudio = (url?: string) =>
-    Boolean(url && !url.startsWith('synth://') && !/\.(m4a|m4p|aac)(\?|$)/i.test(url));
+  const isPlayableDirectAudio = (url?: string) => Boolean(url && audioEngine.canPlayUrl(url));
 
   const hasDirectAudio = isPlayableDirectAudio(track.previewUrl);
 
@@ -978,6 +1003,28 @@ export function App() {
     }
   }, [autoAudioSync, isMicSyncActive, track.isPlaying, track.title, track.artist, track.positionMs, audioFrame.midIntensity, audioFrame.rmsLevel, lyrics, lyricsConfig.timingOffsetMs]);
 
+  const handleLocalAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const objectUrl = URL.createObjectURL(file);
+    const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    const parts = cleanName.split(' - ');
+    const artist = parts.length > 1 ? parts[0].trim() : 'Local Audio';
+    const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : cleanName;
+
+    loadCustomTrack({
+      title: title || 'Local Track',
+      artist,
+      album: 'Local File',
+      coverUrl: FALLBACK_COVER,
+      previewUrl: objectUrl,
+      durationMs: 180000,
+      source: 'Local File',
+      kind: 'song',
+    });
+    e.target.value = '';
+  };
+
   const loadCustomTrack = (selectedTrack: SearchResultTrack, startPositionMs = 0) => {
     hasUserStartedInternalRef.current = true;
     playbackSourceRef.current = 'internal';
@@ -990,15 +1037,33 @@ export function App() {
     if (isPlayableDirectAudio(preview)) {
       audioEngine.playTrack(preview, startPositionMs);
     } else {
-      // Wipe any previous HTMLAudio position so YouTube plays cleanly from startPositionMs
+      // Wipe any previous HTMLAudio position so YouTube (Desktop) or async iTunes resolver (Web) plays cleanly
       audioEngine.resetPlayback();
+      if (!isDesktopApp) {
+        const expectedTitle = selectedTrack.title;
+        resolveTrackPlayback(selectedTrack).then((resolved) => {
+          if (resolved.previewUrl && isPlayableDirectAudio(resolved.previewUrl)) {
+            setTrack((curr) => {
+              if (curr.title !== expectedTitle) return curr;
+              audioEngine.playTrack(resolved.previewUrl, startPositionMs);
+              return {
+                ...curr,
+                previewUrl: resolved.previewUrl,
+                coverUrl: resolved.coverUrl || curr.coverUrl,
+                durationMs: resolved.durationMs || curr.durationMs,
+                isPlaying: true,
+              };
+            });
+          }
+        });
+      }
     }
     setTrack({
-      player: track.player || 'Spotify',
+      player: isDesktopApp ? track.player || 'Spotify' : 'Web Player',
       title: selectedTrack.title,
       artist: selectedTrack.artist,
       album: selectedTrack.album,
-      coverUrl: selectedTrack.coverUrl,
+      coverUrl: selectedTrack.coverUrl || FALLBACK_COVER,
       previewUrl: preview || '',
       durationMs: selectedTrack.durationMs,
       positionMs: startPositionMs,
@@ -1245,8 +1310,8 @@ export function App() {
       }}
     >
       {/* Title Bar (Frosted VisionOS Glass) */}
-      <div className="h-11 bg-white/[0.03] backdrop-blur-3xl border-b border-white/[0.1] flex items-center justify-between px-4 shrink-0 [app-region:drag] z-40 relative">
-        <div className="flex items-center gap-3">
+      <div className="min-h-11 bg-white/[0.03] backdrop-blur-3xl border-b border-white/[0.1] flex flex-wrap md:flex-nowrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 shrink-0 [app-region:drag] z-40 relative">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <div className="w-5 h-5 rounded-md bg-gradient-to-tr from-indigo-500 to-pink-500 flex items-center justify-center text-[10px] font-black text-white shadow-md">
             A
           </div>
@@ -1257,7 +1322,7 @@ export function App() {
         </div>
 
         {/* Center Live Search & Sync Bar */}
-        <div className="relative flex-1 max-w-md mx-4 [app-region:no-drag]">
+        <div className="relative order-3 md:order-2 w-full md:w-auto md:flex-1 max-w-md md:mx-4 [app-region:no-drag]">
           <div
             onClick={() => {
               if (activeUpdate === 'v4' || activeUpdate === 'v5' || activeUpdate === 'v6' || activeUpdate === 'v7' || activeUpdate === 'v8') setIsSearchOverlayOpen(true);
@@ -1267,7 +1332,7 @@ export function App() {
             <span className="text-white/50 text-[11px]">⌕</span>
             <input
               type="text"
-              placeholder="Search Spotify, YouTube Music, songs... (Ctrl+K)"
+              placeholder="Search songs, artists... (Ctrl+K)"
               value={searchQuery}
               onChange={(e) => handleSearchInput(e.target.value)}
               onFocus={() => {
@@ -1318,35 +1383,62 @@ export function App() {
         </div>
 
         {/* Right Tools & Window Controls */}
-        <div className="flex items-center gap-2 [app-region:no-drag]">
-          {/* Active Player Dropdown */}
-          <select
-            value={track.player}
-            onChange={(e) => setTrack((t) => ({ ...t, player: e.target.value }))}
-            className="bg-white/[0.04] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px] font-medium text-white/70 cursor-pointer hover:border-white/20 transition-colors"
+        <div className="flex items-center gap-1.5 sm:gap-2 order-2 md:order-3 [app-region:no-drag]">
+          <input
+            ref={localAudioInputRef}
+            type="file"
+            accept="audio/*"
+            onChange={handleLocalAudioUpload}
+            className="hidden"
+          />
+          {isDesktopApp ? (
+            <select
+              value={track.player}
+              onChange={(e) => setTrack((t) => ({ ...t, player: e.target.value }))}
+              className="hidden sm:inline-block bg-white/[0.04] border border-white/[0.08] rounded-full px-2.5 py-1 text-[11px] font-medium text-white/70 cursor-pointer hover:border-white/20 transition-colors"
+            >
+              <option value="Spotify">🟢 Spotify</option>
+              <option value="Amazon Music">🔵 Amazon Music</option>
+              <option value="Apple Music">🔴 Apple Music</option>
+              <option value="System Media">🪟 Windows Media</option>
+            </select>
+          ) : (
+            <button
+              onClick={() => localAudioInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all flex items-center gap-1"
+              title="Play a local audio file (MP3, WAV, M4A, OGG)"
+            >
+              <Upload className="w-3 h-3" />
+              <span className="hidden sm:inline">Local Audio</span>
+            </button>
+          )}
+
+          {/* StandBy Vinyl Button */}
+          <button
+            onClick={() => setIsStandbyVinyl(true)}
+            className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-white/80 transition-all flex items-center gap-1"
+            title="Open Fullscreen Vinyl StandBy Mode"
           >
-            <option value="Spotify">🟢 Spotify</option>
-            <option value="Amazon Music">🔵 Amazon Music</option>
-            <option value="Apple Music">🔴 Apple Music</option>
-            <option value="System Media">🪟 Windows Media</option>
-          </select>
+            <Disc3 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Vinyl</span>
+          </button>
 
           {/* Mic / Live System Audio Toggle */}
           <button
             onClick={handleToggleMic}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1.5 border ${
+            className={`hidden sm:flex px-2.5 py-1 rounded-full text-[11px] font-medium transition-all items-center gap-1.5 border ${
               isMicSyncActive
                 ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
                 : 'bg-white/[0.04] border-white/[0.08] text-white/60 hover:text-white'
             }`}
-            title="Capture Live Desktop Audio from Spotify/Amazon Music or Microphone"
+            title="Capture Live Microphone Audio"
           >
             <span>🎙️</span>
             <span>{isMicSyncActive ? 'Sync: ON' : 'Audio Sync'}</span>
           </button>
 
           {/* Update Version Switcher (U1 - U8) */}
-          <div className="flex items-center bg-white/[0.04] border border-white/[0.08] rounded-full p-0.5 text-[10px] font-semibold">
+          <div className="hidden lg:flex items-center bg-white/[0.04] border border-white/[0.08] rounded-full p-0.5 text-[10px] font-semibold">
             {(['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'] as const).map((ver) => (
               <button
                 key={ver}
@@ -1421,15 +1513,17 @@ export function App() {
             {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
           </button>
 
-          {/* Integrated Spotify Web Player */}
-          <button
-            onClick={() => window.electronAPI?.openSpotifyPlayer?.(searchQuery || undefined)}
-            className="px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded-full text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-all flex items-center gap-1.5"
-            title="Open Integrated Spotify Web Player inside AuraSync"
-          >
-            <span>🟢</span>
-            <span>Spotify</span>
-          </button>
+          {/* Integrated Spotify Web Player (Desktop App only) */}
+          {isDesktopApp && (
+            <button
+              onClick={() => window.electronAPI?.openSpotifyPlayer?.(searchQuery || undefined)}
+              className="px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded-full text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-all flex items-center gap-1.5"
+              title="Open Integrated Spotify Web Player inside AuraSync"
+            >
+              <span>🟢</span>
+              <span>Spotify</span>
+            </button>
+          )}
 
           {/* Motion Artwork Mode (Lumn Lock-Screen Player) */}
           <button
@@ -1477,14 +1571,14 @@ export function App() {
           </button>
         </div>
 
-        {/* Native Windows titleBarOverlay spacer (reserves space for native min/max/close buttons) */}
-        <div className="w-32 shrink-0 [app-region:no-drag]" />
+        {/* Native Windows titleBarOverlay spacer (Desktop only) */}
+        {isDesktopApp && <div className="w-32 shrink-0 [app-region:no-drag]" />}
       </div>
 
       {/* Main Body */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar (Frosted Glass) */}
-        <div className="w-56 bg-white/[0.03] backdrop-blur-3xl border-r border-white/[0.1] flex flex-col justify-between p-3 shrink-0 shadow-[inset_-1px_0_0_rgba(255,255,255,0.05)]">
+        {/* Left Sidebar (Frosted Glass — Desktop/Tablet) */}
+        <div className="hidden md:flex w-56 bg-white/[0.03] backdrop-blur-3xl border-r border-white/[0.1] flex-col justify-between p-3 shrink-0 shadow-[inset_-1px_0_0_rgba(255,255,255,0.05)]">
           <div className="space-y-6">
             <div>
               <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-white/30 px-3 mb-2">
@@ -1588,35 +1682,31 @@ export function App() {
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-8 bg-transparent">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-8 bg-transparent">
           {/* TAB 1: HOME DASHBOARD */}
           {activeTab === 'home' && (
-            <div className="max-w-5xl mx-auto space-y-8">
-              {/* Top Banner with DJ Studio Button (Top-Left) & Quick Toggles */}
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
+            <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
+              {/* Top Banner with DJ Studio Button & Quick Toggles */}
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     onClick={() => setIsDjModalOpen(true)}
-                    className="px-4 py-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-2xl border border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_8px_28px_rgba(0,0,0,0.4)] text-xs font-bold text-white flex items-center gap-2 transition-all hover:-translate-y-0.5 active:translate-y-0"
+                    className="px-3.5 py-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-2xl border border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_8px_28px_rgba(0,0,0,0.4)] text-xs font-bold text-white flex items-center gap-2 transition-all hover:-translate-y-0.5 active:translate-y-0 shrink-0"
                   >
                     <span>🎛️</span>
                     <span>DJ Studio</span>
                   </button>
                   <div>
-                    <h1 className="text-xl font-bold tracking-tight text-white">Unified Music Studio</h1>
-                    <p className="text-[11px] text-white/45">Ambient glass lighting & synced lyrics</p>
+                    <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2 flex-wrap">
+                      Unified Music Studio
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.06] text-white/50 border border-white/[0.08]">
+                        LUMN + VERCI
+                      </span>
+                    </h1>
+                    <p className="text-[11px] sm:text-xs text-white/45 mt-0.5">
+                      Real-time edge ambient bloom, interactive vinyl & synced lyrics.
+                    </p>
                   </div>
-                </div>
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
-                    Unified Music Studio
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.06] text-white/50 border border-white/[0.08]">
-                      LUMN + VERCI
-                    </span>
-                  </h1>
-                  <p className="text-xs text-white/40 mt-0.5">
-                    Real-time edge ambient bloom and 60 FPS kinetic word typography.
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1668,8 +1758,11 @@ export function App() {
                     {/* Album Artwork */}
                     <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-2xl border border-white/10 group">
                       <img
-                        src={track.coverUrl}
+                        src={track.coverUrl || FALLBACK_COVER}
                         alt={track.album}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+                        }}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
@@ -1798,60 +1891,124 @@ export function App() {
 
                 {/* Live Synchronized Stage Preview (7 cols) */}
                 <div className="lg:col-span-7 flex flex-col gap-6">
-                  {/* Ambient Border Glow & Kinetic Typography Stage */}
-                  <div className="relative w-full min-h-[440px] flex-1 bg-white/[0.04] backdrop-blur-2xl rounded-3xl border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col justify-between">
+                  {/* Ambient Border Glow & Kinetic Typography / Vinyl Stage */}
+                  <div className="relative w-full min-h-[420px] sm:min-h-[460px] flex-1 bg-white/[0.04] backdrop-blur-2xl rounded-3xl border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col justify-between">
                     {/* Live Screen Edge Glow Overlay Preview */}
                     <AmbientLightingOverlay config={lightingConfig} audioFrame={audioFrame} isPreview />
 
-                    {/* Active Kinetic Lyrics / Translations */}
-                    <div className="flex-1 flex items-center justify-center px-8 py-6 relative z-20">
-                      <LyricsRenderer
-                        currentLine={currentLine}
-                        nextLine={nextLine}
-                        allLines={lyrics?.lines}
-                        currentLineIndex={currentLineIndex}
-                        isUnsynced={lyrics?.isUnsynced}
-                        currentTimeMs={effectivePosMs}
-                        config={lyricsConfig}
-                      />
+                    {/* Stage Mode Switcher (Lyrics vs Interactive Vinyl) */}
+                    <div className="relative z-30 flex items-center justify-between px-4 sm:px-6 pt-4">
+                      <div className="inline-flex items-center p-1 rounded-full bg-black/35 backdrop-blur-xl border border-white/10 text-[11px] font-semibold">
+                        <button
+                          onClick={() => setStageViewMode('lyrics')}
+                          className={`px-3 py-1 rounded-full transition-all ${
+                            stageViewMode === 'lyrics'
+                              ? 'bg-white/20 text-white shadow'
+                              : 'text-white/55 hover:text-white'
+                          }`}
+                        >
+                          🎤 Lyrics
+                        </button>
+                        <button
+                          onClick={() => setStageViewMode('vinyl')}
+                          className={`px-3 py-1 rounded-full transition-all ${
+                            stageViewMode === 'vinyl'
+                              ? 'bg-white/20 text-white shadow'
+                              : 'text-white/55 hover:text-white'
+                          }`}
+                        >
+                          💿 Vinyl Player
+                        </button>
+                      </div>
+                      <button
+                        onClick={() => setIsStandbyVinyl(true)}
+                        className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-[10px] font-mono text-white/75 transition-all"
+                        title="Open Fullscreen StandBy Vinyl"
+                      >
+                        ⛶ StandBy
+                      </button>
                     </div>
 
-                    {/* Style Option Bar (Below Lyrics / Translations) */}
-                    <div className="relative z-20 px-6 py-4 border-t border-white/[0.06] bg-black/20 backdrop-blur-md flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono font-bold text-white/50 uppercase tracking-widest bg-white/[0.04] px-3 py-1 rounded-full border border-white/5">
-                          Style: {lyricsConfig.style.replace('_', ' ')}
-                        </span>
+                    {stageViewMode === 'vinyl' ? (
+                      <div className="flex-1 relative z-20 p-2 sm:p-4">
+                        <VinylPlayer
+                          track={track}
+                          audioFrame={audioFrame}
+                          primaryColor={lightingConfig.primaryColor}
+                          secondaryColor={lightingConfig.secondaryColor}
+                          currentLine={currentLine}
+                          onToggleStandby={() => setIsStandbyVinyl(true)}
+                          onSwitchToLyrics={() => setStageViewMode('lyrics')}
+                          onPlayPause={() => sendCommand('PlayPause')}
+                          onPrev={() => sendCommand('PrevTrack')}
+                          onNext={() => sendCommand('NextTrack')}
+                          onSeek={(newPos) => {
+                            setTrack((t) => ({ ...t, positionMs: newPos }));
+                            if (isExternalSynced && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                              wsRef.current.send(JSON.stringify({ command: 'Seek', data: { position_ms: newPos } }));
+                            } else {
+                              audioEngine.seek(newPos);
+                            }
+                          }}
+                        />
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() =>
-                            toggleFavoriteTrack({
-                              title: track.title,
-                              artist: track.artist,
-                              album: track.album,
-                              coverUrl: track.coverUrl || '',
-                              previewUrl: track.previewUrl,
-                              durationMs: track.durationMs,
-                            })
-                          }
-                          className={`p-2 rounded-xl border transition-all ${
-                            favorites.some((f) => f.title.toLowerCase() === track.title.toLowerCase())
-                              ? 'bg-rose-500/20 border-rose-400/40 text-rose-400'
-                              : 'bg-white/[0.06] border-white/10 text-white/60 hover:text-white'
-                          }`}
-                          title="Favorite Track"
-                        >
-                          <Heart className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => setIsStyleModalOpen(true)}
-                          className="px-3.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white rounded-xl transition-all shadow-sm"
-                        >
-                          Gallery (13 Styles) ➔
-                        </button>
-                      </div>
-                    </div>
+                    ) : (
+                      <>
+                        {/* Active Kinetic Lyrics / Translations */}
+                        <div className="flex-1 flex items-center justify-center px-4 sm:px-8 py-6 relative z-20">
+                          <LyricsRenderer
+                            currentLine={currentLine}
+                            nextLine={nextLine}
+                            allLines={lyrics?.lines}
+                            currentLineIndex={currentLineIndex}
+                            isUnsynced={lyrics?.isUnsynced}
+                            onSeekToTime={(ms) => {
+                              setTrack((t) => ({ ...t, positionMs: ms }));
+                              audioEngine.seek(ms);
+                            }}
+                            currentTimeMs={effectivePosMs}
+                            config={lyricsConfig}
+                          />
+                        </div>
+
+                        {/* Style Option Bar (Below Lyrics / Translations) */}
+                        <div className="relative z-20 px-4 sm:px-6 py-4 border-t border-white/[0.06] bg-black/20 backdrop-blur-md flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono font-bold text-white/50 uppercase tracking-widest bg-white/[0.04] px-3 py-1 rounded-full border border-white/5">
+                              Style: {lyricsConfig.style.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() =>
+                                toggleFavoriteTrack({
+                                  title: track.title,
+                                  artist: track.artist,
+                                  album: track.album,
+                                  coverUrl: track.coverUrl || '',
+                                  previewUrl: track.previewUrl,
+                                  durationMs: track.durationMs,
+                                })
+                              }
+                              className={`p-2 rounded-xl border transition-all ${
+                                favorites.some((f) => f.title.toLowerCase() === track.title.toLowerCase())
+                                  ? 'bg-rose-500/20 border-rose-400/40 text-rose-400'
+                                  : 'bg-white/[0.06] border-white/10 text-white/60 hover:text-white'
+                              }`}
+                              title="Favorite Track"
+                            >
+                              <Heart className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setIsStyleModalOpen(true)}
+                              className="px-3.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white rounded-xl transition-all shadow-sm"
+                            >
+                              Gallery (13 Styles) ➔
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Audio Visualizer Bar (Opened via E / V shortcut) */}
@@ -2554,8 +2711,10 @@ export function App() {
                       setAutoMoodEnabled(false);
                       setActiveThemeId(theme.id);
                       localStorage.setItem('aurasync_active_theme_id', theme.id);
-                      if (theme.lighting) setLightingConfig((c) => ({ ...c, ...theme.lighting }));
+                      if (theme.lighting) setLightingConfig((c) => ({ ...c, ...theme.lighting, colorMode: 'gradient' }));
                       if (theme.lyrics) setLyricsConfig((c) => ({ ...c, ...theme.lyrics }));
+                      setThemeToast(`Applied theme: ${theme.name}`);
+                      window.setTimeout(() => setThemeToast(null), 2400);
                     }}
                     className={`p-5 backdrop-blur-2xl rounded-2xl cursor-pointer transition-all flex flex-col justify-between border ${
                       activeThemeId === theme.id
@@ -3233,7 +3392,88 @@ export function App() {
         onSelectTrack={(t) => loadCustomTrack(t)}
         onAddToQueue={(t) => setQueue((q) => [...q, t])}
         isLightMode={isLightMode}
+        initialQuery={searchQuery}
+        onQueryChange={setSearchQuery}
       />
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0b0d14]/90 backdrop-blur-2xl border-t border-white/10 px-2 py-1.5 flex items-center justify-around">
+        {[
+          { id: 'home', label: 'Studio', icon: '🏠' },
+          { id: 'vinyl', label: 'Vinyl', icon: '💿' },
+          { id: 'lyrics', label: 'Lyrics', icon: '🎤' },
+          { id: 'players', label: 'Players', icon: '🎵' },
+          { id: 'themes', label: 'Themes', icon: '🎨' },
+          { id: 'dj', label: 'DJ', icon: '🎛️' },
+        ].map((item) => {
+          const isActive =
+            item.id === 'vinyl'
+              ? isStandbyVinyl || (activeTab === 'home' && stageViewMode === 'vinyl')
+              : item.id === 'dj'
+              ? isDjModalOpen
+              : activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => {
+                if (item.id === 'vinyl') {
+                  setActiveTab('home');
+                  setStageViewMode('vinyl');
+                  setIsStandbyVinyl(true);
+                } else if (item.id === 'dj') {
+                  setIsDjModalOpen(true);
+                } else {
+                  setIsStandbyVinyl(false);
+                  setActiveTab(item.id as any);
+                }
+              }}
+              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-all ${
+                isActive ? 'text-white bg-white/15' : 'text-white/55 hover:text-white'
+              }`}
+            >
+              <span className="text-sm leading-none">{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Fullscreen StandBy / Landscape Vinyl Player */}
+      {isStandbyVinyl && (
+        <div className="fixed inset-0 z-50 bg-black">
+          <VinylPlayer
+            track={track}
+            audioFrame={audioFrame}
+            primaryColor={lightingConfig.primaryColor}
+            secondaryColor={lightingConfig.secondaryColor}
+            currentLine={currentLine}
+            isStandby
+            onToggleStandby={() => setIsStandbyVinyl(false)}
+            onSwitchToLyrics={() => {
+              setIsStandbyVinyl(false);
+              setStageViewMode('lyrics');
+            }}
+            onPlayPause={() => sendCommand('PlayPause')}
+            onPrev={() => sendCommand('PrevTrack')}
+            onNext={() => sendCommand('NextTrack')}
+            onSeek={(newPos) => {
+              setTrack((t) => ({ ...t, positionMs: newPos }));
+              if (isExternalSynced && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                wsRef.current.send(JSON.stringify({ command: 'Seek', data: { position_ms: newPos } }));
+              } else {
+                audioEngine.seek(newPos);
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* Theme Applied Toast */}
+      {themeToast && (
+        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 px-4 py-2 rounded-full bg-black/80 backdrop-blur-xl border border-white/20 text-xs font-semibold text-white shadow-2xl">
+          ✨ {themeToast}
+        </div>
+      )}
 
       {/* Update 3: Lumn Control Center */}
       <LumnControlCenter
@@ -3269,8 +3509,8 @@ export function App() {
         lyricsConfig={lyricsConfig}
         setLyricsConfig={setLyricsConfig}
       />
-      {/* Unified Ping-Pong Dual-Deck Players (Deck A & Deck B) — NEVER unmount on Spotify->Internal handoff so playback continues from exact fade timestamp! */}
-      {!(isTheaterMode && isVideoMode) && !hasDirectAudio && (
+      {/* Unified Ping-Pong Dual-Deck Players (Deck A & Deck B) — Desktop App only (Web Mode uses HTML5/WebAudio) */}
+      {isDesktopApp && !(isTheaterMode && isVideoMode) && !hasDirectAudio && (
         <>
           {(!isExternalSynced || activeDeck === 'B' && (aiDjActive || deck2MixGain > 0.02)) && (
             <div key="deck-a" className="fixed bottom-0 right-0 w-px h-px opacity-0 pointer-events-none overflow-hidden">

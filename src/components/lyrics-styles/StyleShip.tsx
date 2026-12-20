@@ -52,7 +52,7 @@ export const StyleShip: React.FC<StyleProps> = ({
                 !isUnsynced && onSeekToTime ? 'cursor-pointer hover:opacity-100 hover:scale-[1.03]' : ''
               }`}
               style={{
-                fontSize: `${config.fontSize}px`,
+                fontSize: `clamp(20px, 5.2vw, ${config.fontSize}px)`,
                 fontWeight: 700,
                 fontFamily: config.fontFamily,
                 lineHeight: 1.25,
@@ -115,11 +115,15 @@ export const StyleShip: React.FC<StyleProps> = ({
       : [];
 
   const nextLines =
-    !isIntro && allLines && currentLineIndex >= 0
+    isIntro && allLines && allLines.length > 0
+      ? allLines.slice(0, 2)
+      : !isIntro && allLines && currentLineIndex >= 0
       ? allLines.slice(currentLineIndex + 1, currentLineIndex + 3)
       : !isIntro && nextLine && nextLine.text !== currentLine.text
       ? [nextLine]
       : [];
+
+  const responsiveFontSize = `clamp(20px, 5.2vw, ${config.fontSize}px)`;
 
   const blurAmount = config.wordBlur ?? 0.9;
   const passedBlur = blurAmount > 0 ? `${(blurAmount * 0.55).toFixed(2)}px` : '0px';
@@ -178,7 +182,7 @@ export const StyleShip: React.FC<StyleProps> = ({
               key={`${currentLineIndex}-${index}`}
               className="inline-block will-change-transform"
               style={{
-                fontSize: `${config.fontSize}px`,
+                fontSize: `clamp(20px, 5.2vw, ${config.fontSize}px)`,
                 fontWeight: 700,
                 fontFamily: config.fontFamily,
                 lineHeight: 1.25,
@@ -208,18 +212,26 @@ export const StyleShip: React.FC<StyleProps> = ({
       </div>
 
       {/* Upcoming Lines Below (Same Width & Font Size, Softly Dimmed) */}
+      {isIntro && nextLines.length > 0 && (
+        <div className="text-[11px] uppercase tracking-[0.22em] text-white/45 font-mono">
+          Instrumental Intro • Vocals Up Next
+        </div>
+      )}
       {nextLines.map((line, idx) => (
         <div
           key={`next-${idx}`}
-          className="text-center max-w-5xl px-6 pointer-events-none transition-all duration-500"
+          onClick={() => !isUnsynced && onSeekToTime?.(line.startTimeMs)}
+          className={`text-center max-w-5xl px-6 transition-all duration-500 ${
+            !isUnsynced && onSeekToTime ? 'cursor-pointer hover:opacity-75' : 'pointer-events-none'
+          }`}
           style={{
-            fontSize: `${config.fontSize}px`,
+            fontSize: responsiveFontSize,
             fontWeight: 700,
             fontFamily: config.fontFamily,
             lineHeight: 1.25,
             color: config.textColor,
-            opacity: idx === 0 ? 0.28 : 0.14,
-            filter: `blur(${futureBlur})`,
+            opacity: isIntro ? (idx === 0 ? 0.55 : 0.3) : idx === 0 ? 0.28 : 0.14,
+            filter: isIntro ? 'blur(0px)' : `blur(${futureBlur})`,
             transform: 'rotateX(10deg) rotateY(-5deg) translateZ(-25px) scale(0.95)',
           }}
         >
