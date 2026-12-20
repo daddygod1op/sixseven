@@ -3272,34 +3272,33 @@ export function App() {
                 style={theaterFocus === 'cover' && isVideoMode ? undefined : { perspective: '1100px' }}
               >
                 <div
-                  className={theaterFocus === 'cover' && isVideoMode ? 'fixed inset-0 z-10 w-full h-[100dvh]' : 'relative w-full flex justify-center'}
+                  className={theaterFocus === 'cover' && isVideoMode ? 'relative w-full flex justify-center' : 'relative w-full flex justify-center'}
                   style={
-                    theaterFocus === 'cover' && isVideoMode
+                    isVideoMode || (typeof window !== 'undefined' && window.innerWidth < 768)
                       ? undefined
                       : {
                           transform: `rotateX(${coverTilt.rx}deg) rotateY(${coverTilt.ry}deg) scale(${coverTilt.dragging ? 1.05 : 1})`,
                           transition: coverTilt.dragging
                             ? 'transform 40ms linear'
                             : 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)',
-                          transformStyle: 'preserve-3d',
                         }
                   }
                 >
                   {!(theaterFocus === 'cover' && isVideoMode) && (
                     <div
-                      className="absolute -inset-4 sm:-inset-6 rounded-[40px] opacity-40 blur-3xl transition-colors duration-1000 pointer-events-none"
+                      className="hidden md:block absolute -inset-6 rounded-[40px] opacity-35 blur-2xl transition-colors duration-1000 pointer-events-none"
                       style={{
                         background: `radial-gradient(circle, ${lightingConfig.primaryColor}, ${lightingConfig.secondaryColor}, transparent 70%)`,
                       }}
                     />
                   )}
                   <div
-                    className={`overflow-hidden transition-all duration-500 ${
+                    className={`overflow-hidden transition-all duration-300 shrink-0 ${
                       theaterFocus === 'cover' && isVideoMode
-                        ? 'w-full h-[100dvh] rounded-none border-0'
+                        ? 'relative w-[min(92vw,76dvh)] aspect-video rounded-2xl shadow-2xl border border-white/15'
                         : theaterFocus === 'cover'
-                        ? 'relative aspect-square rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15 w-[min(70vw,56dvh,420px)]'
-                        : 'relative aspect-square rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15 w-[min(36vw,44dvh,340px)]'
+                        ? 'relative w-[min(68vw,54dvh,420px)] h-[min(68vw,54dvh,420px)] rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15'
+                        : 'relative w-[min(36vw,44dvh,340px)] h-[min(36vw,44dvh,340px)] rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15'
                     }`}
                   >
                     <img
@@ -3385,7 +3384,7 @@ export function App() {
                     wordBlur: activeUpdate === 'v1' ? 0 : lyricsConfig.wordBlur ?? 0.9,
                     fontSize:
                       typeof window !== 'undefined' && (window.innerWidth < 768 || window.innerHeight < 540)
-                        ? Math.min(24, lyricsConfig.fontSize)
+                        ? Math.min(30, lyricsConfig.fontSize)
                         : theaterFocus === 'lyrics'
                         ? Math.round(lyricsConfig.fontSize * 1.18)
                         : Math.round(lyricsConfig.fontSize * 1.08),

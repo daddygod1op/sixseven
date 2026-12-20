@@ -123,7 +123,7 @@ export const StyleShip: React.FC<StyleProps> = ({
       ? [nextLine]
       : [];
 
-  const responsiveFontSize = `clamp(15px, min(4.4vw, 5.2dvh), ${config.fontSize}px)`;
+  const responsiveFontSize = `clamp(22px, min(5.2vw, 6.2dvh), ${config.fontSize}px)`;
 
   const blurAmount = config.wordBlur ?? 0.9;
   const passedBlur = blurAmount > 0 ? `${(blurAmount * 0.55).toFixed(2)}px` : '0px';

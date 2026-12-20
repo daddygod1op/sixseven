@@ -265,8 +265,68 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
       setIsLoading(true);
       onStatusMessage?.(null);
 
-      // Web Mode (static hosting): use CORS-enabled iTunes Music Video API instead of Electron /api/search
+      // Web Mode (static hosting): use HTTP-referrer-restricted VITE_YOUTUBE_API_KEY if configured, else iTunes Music Video API
       if (!hasLocalBackend()) {
+        const ytKey = (import.meta as any).env?.VITE_YOUTUBE_API_KEY?.trim?.();
+        if (ytKey) {
+          const ytQuery = `${title} ${artist}`.trim();
+          const cache = readCache();
+          const cacheKey = `yt_${ytQuery.toLowerCase()}`;
+          let ytItems: YouTubeSearchResult[] | undefined = cache[cacheKey];
+
+          if (!ytItems || ytItems.length === 0) {
+            try {
+              const ytRes = await fetch(
+                `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=5&q=${encodeURIComponent(ytQuery)}&key=${encodeURIComponent(ytKey)}`
+              );
+              if (ytRes.ok) {
+                const ytJson = await ytRes.json();
+                ytItems = (ytJson.items || [])
+                  .filter((it: any) => it?.id?.videoId)
+                  .map((it: any) => ({
+                    videoId: it.id.videoId,
+                    title: it.snippet?.title || ytQuery,
+                    channelTitle: it.snippet?.channelTitle || '',
+                    thumbnail: it.snippet?.thumbnails?.high?.url || '',
+                  }));
+                if (ytItems && ytItems.length > 0) {
+                  cache[cacheKey] = ytItems;
+                  writeCache(cache);
+                }
+              }
+            } catch {}
+          }
+
+          if (!cancelled && ytItems && ytItems.length > 0) {
+            setIsLoading(false);
+            resultsRef.current = ytItems;
+            attemptIndexRef.current = 0;
+            if (playerRef.current && isPlayerReadyRef.current) {
+              suppressTimeUpdateUntilRef.current = performance.now() + 600;
+              if (mutedRef.current) playerRef.current.mute?.();
+              else {
+                playerRef.current.unMute?.();
+                playerRef.current.setVolume?.(Math.max(0, Math.min(100, Math.round(volumeRef.current))));
+              }
+              if (isPlayingRef.current) {
+                playerRef.current.loadVideoById({
+                  videoId: ytItems[0].videoId,
+                  startSeconds: Math.floor(positionMsRef.current / 1000),
+                  suggestedQuality: isVisible ? 'default' : 'small',
+                });
+                playerRef.current.playVideo();
+              } else {
+                playerRef.current.cueVideoById?.({
+                  videoId: ytItems[0].videoId,
+                  startSeconds: Math.floor(positionMsRef.current / 1000),
+                  suggestedQuality: 'small',
+                });
+              }
+            }
+            return;
+          }
+        }
+
         try {
           const res = await fetch(
             `https://itunes.apple.com/search?term=${encodeURIComponent(`${title} ${artist}`.trim())}&media=musicVideo&entity=musicVideo&limit=3`
