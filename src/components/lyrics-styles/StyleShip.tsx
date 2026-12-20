@@ -106,19 +106,22 @@ export const StyleShip: React.FC<StyleProps> = ({
     });
   })();
 
+  const isCompactHeight = typeof window !== 'undefined' && window.innerHeight < 580;
+  const sideCount = isCompactHeight ? 1 : 2;
+
   const isIntro = currentLine.text === '♪';
   const prevLines =
     !isIntro && allLines && currentLineIndex > 0
-      ? allLines.slice(Math.max(0, currentLineIndex - 2), currentLineIndex)
+      ? allLines.slice(Math.max(0, currentLineIndex - sideCount), currentLineIndex)
       : !isIntro && prevLine && prevLine.text !== currentLine.text
       ? [prevLine]
       : [];
 
   const nextLines =
     isIntro && allLines && allLines.length > 0
-      ? allLines.slice(0, 2)
+      ? allLines.slice(0, sideCount)
       : !isIntro && allLines && currentLineIndex >= 0
-      ? allLines.slice(currentLineIndex + 1, currentLineIndex + 3)
+      ? allLines.slice(currentLineIndex + 1, currentLineIndex + 1 + sideCount)
       : !isIntro && nextLine && nextLine.text !== currentLine.text
       ? [nextLine]
       : [];
@@ -136,11 +139,11 @@ export const StyleShip: React.FC<StyleProps> = ({
         perspective: '1200px',
         maskImage:
           prevLines.length > 0 || nextLines.length > 0
-            ? 'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)'
+            ? 'linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)'
             : undefined,
         WebkitMaskImage:
           prevLines.length > 0 || nextLines.length > 0
-            ? 'linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%)'
+            ? 'linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)'
             : undefined,
       }}
     >

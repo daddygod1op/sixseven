@@ -3298,13 +3298,13 @@ export function App() {
                         ? 'relative w-[min(92vw,76dvh)] aspect-video rounded-2xl shadow-2xl border border-white/15'
                         : theaterFocus === 'cover'
                         ? 'relative w-[min(68vw,54dvh,420px)] h-[min(68vw,54dvh,420px)] rounded-3xl shadow-[0_28px_90px_rgba(0,0,0,0.85)] border border-white/15'
-                        : 'relative w-[min(36vw,44dvh,340px)] h-[min(36vw,44dvh,340px)] rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15'
+                        : 'relative w-[min(36vw,48dvh,340px)] h-[min(36vw,48dvh,340px)] rounded-2xl sm:rounded-3xl shadow-[0_20px_60px_rgba(0,0,0,0.85)] border border-white/15 bg-black/25'
                     }`}
                   >
                     <img
                       src={track.coverUrl}
                       alt={track.album}
-                      className={`w-full h-full object-cover pointer-events-none transition-opacity duration-300 ${
+                      className={`w-full h-full object-contain pointer-events-none transition-opacity duration-300 ${
                         isVideoMode ? 'opacity-0' : 'opacity-100'
                       }`}
                     />
