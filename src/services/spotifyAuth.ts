@@ -41,13 +41,15 @@ export function getSpotifyRedirectUri(): string {
   return `${window.location.origin}/callback`;
 }
 
+const DEFAULT_SPOTIFY_CLIENT_ID = 'a91e3e083c4c499ba5474251f09db68e';
+
 export function getSpotifyClientId(): string {
   const envId = (import.meta as any).env?.VITE_SPOTIFY_CLIENT_ID;
   if (envId && String(envId).trim()) return String(envId).trim();
   try {
-    return localStorage.getItem(STORAGE_KEYS.clientId)?.trim() || '';
+    return localStorage.getItem(STORAGE_KEYS.clientId)?.trim() || DEFAULT_SPOTIFY_CLIENT_ID;
   } catch {
-    return '';
+    return DEFAULT_SPOTIFY_CLIENT_ID;
   }
 }
 

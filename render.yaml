@@ -7,6 +7,8 @@ services:
     envVars:
       - key: ELECTRON_SKIP_BINARY_DOWNLOAD
         value: "1"
+      - key: VITE_SPOTIFY_CLIENT_ID
+        value: "a91e3e083c4c499ba5474251f09db68e"
     routes:
       - type: rewrite
         source: /*

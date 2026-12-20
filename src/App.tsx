@@ -1643,8 +1643,8 @@ export function App() {
             {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
           </button>
 
-          {/* Integrated Spotify Web Player (Desktop App only) */}
-          {isDesktopApp && (
+          {/* Integrated Spotify Connect / Status (Web Mode) or Spotify Desktop Player */}
+          {isDesktopApp ? (
             <button
               onClick={() => window.electronAPI?.openSpotifyPlayer?.(searchQuery || undefined)}
               className="px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded-full text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-all flex items-center gap-1.5"
@@ -1652,6 +1652,29 @@ export function App() {
             >
               <span>🟢</span>
               <span>Spotify</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                if (spotifyConnected) {
+                  setActiveTab('players');
+                } else {
+                  playbackSourceRef.current = 'external';
+                  startSpotifyLogin().catch((err) => {
+                    setSpotifyStatusMessage(err?.message || 'Could not start Spotify login.');
+                    setActiveTab('players');
+                  });
+                }
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all flex items-center gap-1.5 border ${
+                spotifyConnected
+                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
+              }`}
+              title={spotifyConnected ? 'Spotify Connected — view status' : 'Connect Spotify'}
+            >
+              <span>🟢</span>
+              <span className="hidden sm:inline">{spotifyConnected ? 'Spotify Live' : 'Connect Spotify'}</span>
             </button>
           )}
 
