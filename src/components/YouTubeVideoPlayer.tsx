@@ -64,6 +64,42 @@ function getApiBase(): string {
   return 'http://localhost:4893';
 }
 
+async function searchYouTubeApiV3(query: string, ytKey: string): Promise<{ items: YouTubeSearchResult[]; error?: string }> {
+  const cache = readCache();
+  const cacheKey = `yt_${query.toLowerCase()}`;
+  const cached = cache[cacheKey];
+  if (Array.isArray(cached) && cached.length > 0) {
+    return { items: cached };
+  }
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=5&q=${encodeURIComponent(query)}&key=${encodeURIComponent(ytKey)}`
+    );
+    const json = await res.json();
+    if (!res.ok) {
+      return {
+        items: [],
+        error: json?.error?.message || `YouTube API error (${res.status})`,
+      };
+    }
+    const items: YouTubeSearchResult[] = (json.items || [])
+      .filter((it: any) => it?.id?.videoId)
+      .map((it: any) => ({
+        videoId: it.id.videoId,
+        title: it.snippet?.title || query,
+        channelTitle: it.snippet?.channelTitle || '',
+        thumbnail: it.snippet?.thumbnails?.high?.url || '',
+      }));
+    if (items.length > 0) {
+      cache[cacheKey] = items;
+      writeCache(cache);
+    }
+    return { items };
+  } catch (err: any) {
+    return { items: [], error: err?.message || 'Failed to reach YouTube Data API v3.' };
+  }
+}
+
 export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
   title,
   artist,
@@ -134,7 +170,7 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
     playerRef.current = new window.YT.Player(containerRef.current, {
       width: '100%',
       height: '100%',
-      host: 'https://www.youtube-nocookie.com',
+      host: 'https://www.youtube.com',
       playerVars: {
         origin,
         autoplay: 1,
@@ -221,9 +257,18 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
               // Official Audio/Topic videos often block embedding (150/101); automatically retry with lyrics upload
               triedLyricFallbackRef.current = true;
               try {
-                const res = await fetch(`${getApiBase()}/api/search?q=${encodeURIComponent(`${title} ${artist} lyrics`.trim())}`);
-                const data = await res.json();
-                if (Array.isArray(data) && data.length > 0 && playerRef.current && isPlayerReadyRef.current) {
+                const lyricQuery = `${title} ${artist} lyrics`.trim();
+                let data: YouTubeSearchResult[] = [];
+                const ytKey = (import.meta as any).env?.VITE_YOUTUBE_API_KEY?.trim?.();
+                if (!hasLocalBackend() && ytKey) {
+                  const ytOut = await searchYouTubeApiV3(lyricQuery, ytKey);
+                  data = ytOut.items;
+                } else if (hasLocalBackend()) {
+                  const res = await fetch(`${getApiBase()}/api/search?q=${encodeURIComponent(lyricQuery)}`);
+                  const json = await res.json();
+                  if (Array.isArray(json)) data = json;
+                }
+                if (data.length > 0 && playerRef.current && isPlayerReadyRef.current) {
                   resultsRef.current = data;
                   attemptIndexRef.current = 0;
                   playerRef.current.loadVideoById(data[0].videoId);
@@ -270,34 +315,9 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
         const ytKey = (import.meta as any).env?.VITE_YOUTUBE_API_KEY?.trim?.();
         if (ytKey) {
           const ytQuery = `${title} ${artist}`.trim();
-          const cache = readCache();
-          const cacheKey = `yt_${ytQuery.toLowerCase()}`;
-          let ytItems: YouTubeSearchResult[] | undefined = cache[cacheKey];
+          const { items: ytItems, error: ytErr } = await searchYouTubeApiV3(ytQuery, ytKey);
 
-          if (!ytItems || ytItems.length === 0) {
-            try {
-              const ytRes = await fetch(
-                `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=5&q=${encodeURIComponent(ytQuery)}&key=${encodeURIComponent(ytKey)}`
-              );
-              if (ytRes.ok) {
-                const ytJson = await ytRes.json();
-                ytItems = (ytJson.items || [])
-                  .filter((it: any) => it?.id?.videoId)
-                  .map((it: any) => ({
-                    videoId: it.id.videoId,
-                    title: it.snippet?.title || ytQuery,
-                    channelTitle: it.snippet?.channelTitle || '',
-                    thumbnail: it.snippet?.thumbnails?.high?.url || '',
-                  }));
-                if (ytItems && ytItems.length > 0) {
-                  cache[cacheKey] = ytItems;
-                  writeCache(cache);
-                }
-              }
-            } catch {}
-          }
-
-          if (!cancelled && ytItems && ytItems.length > 0) {
+          if (!cancelled && ytItems.length > 0) {
             setIsLoading(false);
             resultsRef.current = ytItems;
             attemptIndexRef.current = 0;
@@ -324,6 +344,9 @@ export const YouTubeVideoPlayer: React.FC<YouTubeVideoPlayerProps> = ({
               }
             }
             return;
+          }
+          if (!cancelled && ytErr) {
+            onStatusMessage?.(ytErr);
           }
         }
 

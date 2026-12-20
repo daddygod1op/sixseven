@@ -3302,36 +3302,41 @@ export function App() {
                     }`}
                   >
                     <img
-                      src={track.coverUrl}
+                      src={track.coverUrl || FALLBACK_COVER}
                       alt={track.album}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = FALLBACK_COVER;
+                      }}
                       className={`w-full h-full object-contain pointer-events-none transition-opacity duration-300 ${
                         isVideoMode ? 'opacity-0' : 'opacity-100'
                       }`}
                     />
-                    <YouTubeVideoPlayer
-                      title={track.title}
-                      artist={track.artist}
-                      positionMs={track.positionMs}
-                      isPlaying={track.isPlaying}
-                      isVisible={isVideoMode}
-                      muted={isExternalSynced || hasDirectAudio}
-                      volume={Math.round(volume * fadeMultiplier)}
-                      seekRequest={seekRequest}
-                      onTimeUpdate={(ms) => {
-                        if (!isExternalSynced && !hasDirectAudio) {
-                          setTrack((t) => ({ ...t, positionMs: ms }));
-                        }
-                      }}
-                      onDurationUpdate={(dur) => {
-                        if (!isExternalSynced && !hasDirectAudio && dur > 0) {
-                          setTrack((t) => ({ ...t, durationMs: dur }));
-                        }
-                      }}
-                      onEnded={() => sendCommand('NextTrack')}
-                      onStatusMessage={(msg) => {
-                        if (msg) showTemporaryVideoNotice(msg);
-                      }}
-                    />
+                    {isVideoMode && (
+                      <YouTubeVideoPlayer
+                        title={track.title}
+                        artist={track.artist}
+                        positionMs={track.positionMs}
+                        isPlaying={track.isPlaying}
+                        isVisible={isVideoMode}
+                        muted={isExternalSynced || isSpotifySynced || hasDirectAudio}
+                        volume={Math.round(volume * fadeMultiplier)}
+                        seekRequest={seekRequest}
+                        onTimeUpdate={(ms) => {
+                          if (!isExternalSynced && !isSpotifySynced && !hasDirectAudio) {
+                            setTrack((t) => ({ ...t, positionMs: ms }));
+                          }
+                        }}
+                        onDurationUpdate={(dur) => {
+                          if (!isExternalSynced && !isSpotifySynced && !hasDirectAudio && dur > 0) {
+                            setTrack((t) => ({ ...t, durationMs: dur }));
+                          }
+                        }}
+                        onEnded={() => sendCommand('NextTrack')}
+                        onStatusMessage={(msg) => {
+                          if (msg) showTemporaryVideoNotice(msg);
+                        }}
+                      />
+                    )}
                     {/* Dynamic 3D Specular Glass Glare (Only when showing album cover, never over YouTube player) */}
                     {!isVideoMode && (
                       <div
@@ -3366,7 +3371,7 @@ export function App() {
                 className={`w-full h-full min-h-0 overflow-hidden flex items-center justify-center cursor-pointer transition-all duration-500 ${
                   theaterFocus === 'split'
                     ? 'col-span-7'
-                    : 'max-w-5xl'
+                    : 'max-w-6xl px-2 sm:px-8'
                 }`}
               >
                 <LyricsRenderer
@@ -3384,9 +3389,11 @@ export function App() {
                     wordBlur: activeUpdate === 'v1' ? 0 : lyricsConfig.wordBlur ?? 0.9,
                     fontSize:
                       typeof window !== 'undefined' && (window.innerWidth < 768 || window.innerHeight < 540)
-                        ? Math.min(35, Math.round(lyricsConfig.fontSize * 0.92))
+                        ? theaterFocus === 'lyrics'
+                          ? Math.min(44, Math.round(lyricsConfig.fontSize * 1.1))
+                          : Math.min(35, Math.round(lyricsConfig.fontSize * 0.92))
                         : theaterFocus === 'lyrics'
-                        ? Math.round(lyricsConfig.fontSize * 1.22)
+                        ? Math.round(lyricsConfig.fontSize * 1.32)
                         : Math.round(lyricsConfig.fontSize * 1.12),
                   }}
                 />
